@@ -1,0 +1,50 @@
+{
+  "name": "ai-interview-test",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "postinstall": "prisma generate",
+    "predev": "node scripts/init-db.mjs",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "pretest": "node scripts/init-test-db.mjs test.db",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "pretest:e2e": "node scripts/init-test-db.mjs e2e.db",
+    "test:e2e": "playwright test",
+    "db:generate": "prisma generate",
+    "db:init": "node scripts/init-db.mjs",
+    "db:reset": "prisma migrate reset --force"
+  },
+  "dependencies": {
+    "@playwright/test": "^1.57.0",
+    "@prisma/client": "^6.19.0",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.1",
+    "@vitest/coverage-v8": "^4.0.17",
+    "jsdom": "^27.4.0",
+    "next": "16.2.10",
+    "prisma": "^6.19.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "tsx": "^4.21.0",
+    "vitest": "^4.0.17",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.2.10",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  },
+  "prisma": {
+    "seed": "node --import tsx prisma/seed.ts"
+  }
+}

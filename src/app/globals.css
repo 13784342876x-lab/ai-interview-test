@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+:root { --background: #f8fafc; --foreground: #0f172a; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--background); color: var(--foreground); font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif; }
+button, input, textarea, select { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+.field { display: flex; flex-direction: column; gap: .45rem; }
+.field > span { font-size: .875rem; font-weight: 500; color: #334155; }
+.field input, .field select, .input, .textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: .65rem; background: white; padding: .7rem .8rem; color: #0f172a; outline: none; transition: .15s; }
+.field input:focus, .field select:focus, .input:focus, .textarea:focus { border-color: #2563eb; box-shadow: 0 0 0 3px #dbeafe; }
+.textarea { min-height: 280px; resize: vertical; line-height: 1.7; }
+.btn-primary { border-radius: .7rem; background: #1d4ed8; padding: .75rem 1rem; color: white; font-weight: 600; transition: .15s; }
+.btn-primary:hover:not(:disabled) { background: #1e40af; }
+.btn-secondary { border: 1px solid #cbd5e1; border-radius: .7rem; background: white; padding: .7rem 1rem; color: #334155; font-weight: 600; }
+.btn-secondary:hover { background: #f8fafc; }
+.card { border: 1px solid #e2e8f0; border-radius: 1rem; background: white; }
+@media (max-width: 640px) { .textarea { min-height: 220px; } }

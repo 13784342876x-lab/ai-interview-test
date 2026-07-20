@@ -1,0 +1,127 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum QuestionType {
+  SINGLE
+  MULTIPLE
+  TRUE_FALSE
+  SCENARIO_CHOICE
+  LONG_TEXT
+  CODING_SUBMISSION
+}
+
+enum Section {
+  BASICS
+  OFFICE
+  VERIFICATION
+  CODING
+  SAFETY
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+}
+
+enum GradeModule {
+  OFFICE
+  VERIFICATION
+  CODING
+  SAFETY
+}
+
+model Question {
+  id            String       @id @default(cuid())
+  section       Section
+  type          QuestionType
+  title         String
+  prompt        String
+  context       String?
+  options       String?
+  correctAnswer String?
+  score         Float
+  rubric        String?
+  order         Int
+  enabled       Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  answers       Answer[]
+
+  @@index([enabled, order])
+}
+
+model Candidate {
+  id               String        @id @default(cuid())
+  name             String
+  position         String
+  identifier       String
+  aiTools          String
+  aiExperience     String
+  usedCodingAI     Boolean
+  declaration      Boolean
+  examCode         String
+  startedAt        DateTime      @default(now())
+  expiresAt        DateTime
+  submittedAt      DateTime?
+  status           AttemptStatus @default(IN_PROGRESS)
+  objectiveScore   Float         @default(0)
+  subjectiveScore  Float         @default(0)
+  totalScore       Float         @default(0)
+  abilityLevel     String?
+  abilityTags      String        @default("[]")
+  answers           Answer[]
+  uploads           Upload[]
+  grades            Grade[]
+
+  @@unique([examCode, identifier])
+  @@index([status, submittedAt])
+  @@index([position])
+}
+
+model Answer {
+  id          String    @id @default(cuid())
+  candidateId String
+  questionId  String
+  value       String
+  score       Float?
+  savedAt     DateTime  @updatedAt
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  question    Question  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, questionId])
+  @@index([candidateId])
+}
+
+model Upload {
+  id           String    @id @default(cuid())
+  candidateId  String
+  originalName String
+  storedName   String
+  mimeType     String
+  size         Int
+  createdAt    DateTime  @default(now())
+  candidate    Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId])
+}
+
+model Grade {
+  id          String      @id @default(cuid())
+  candidateId String
+  module      GradeModule
+  score       Float
+  comment     String      @default("")
+  riskTags    String      @default("[]")
+  reviewNotes String      @default("")
+  updatedAt   DateTime    @updatedAt
+  candidate   Candidate   @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, module])
+}

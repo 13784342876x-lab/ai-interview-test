@@ -1,0 +1,35 @@
+import { NextResponse } from "next/server";
+import { candidateSession } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { saveAnswerSchema } from "@/lib/validation";
+import { submitCandidate } from "@/lib/exam-service";
+
+function clean(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(/\u0000/g, "").slice(0, 50000);
+  if (Array.isArray(value)) return value.slice(0, 100).map(clean);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).slice(0, 50).map(([k, v]) => [k.slice(0, 100), clean(v)]));
+  return value;
+}
+
+export async function PUT(request: Request) {
+  const candidateId = await candidateSession();
+  if (!candidateId) return NextResponse.json({ error: "考试会话已失效" }, { status: 401 });
+  const parsed = saveAnswerSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "答案格式无效" }, { status: 400 });
+  const candidate = await prisma.candidate.findUnique({ where: { id: candidateId } });
+  if (!candidate) return NextResponse.json({ error: "答卷不存在" }, { status: 404 });
+  if (candidate.submittedAt) return NextResponse.json({ error: "考试已提交，答案已锁定" }, { status: 409 });
+  if (candidate.expiresAt.getTime() <= Date.now()) {
+    await submitCandidate(candidateId);
+    return NextResponse.json({ error: "考试时间已结束，系统已自动提交" }, { status: 409 });
+  }
+  const question = await prisma.question.findFirst({ where: { id: parsed.data.questionId, enabled: true } });
+  if (!question) return NextResponse.json({ error: "题目不存在或已停用" }, { status: 404 });
+  const value = JSON.stringify(clean(parsed.data.value));
+  if (value.length > 100000) return NextResponse.json({ error: "答案内容过长" }, { status: 400 });
+  const answer = await prisma.answer.upsert({
+    where: { candidateId_questionId: { candidateId, questionId: question.id } },
+    update: { value }, create: { candidateId, questionId: question.id, value },
+  });
+  return NextResponse.json({ savedAt: answer.savedAt });
+}
