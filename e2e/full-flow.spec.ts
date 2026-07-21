@@ -1,10 +1,10 @@
 import { test, expect } from "@playwright/test";
 
 test("候选人完整提交后，管理员查看并评分，系统计算总分", async ({ page, request }) => {
-  const identifier = `E2E-${Date.now()}`;
-  const unfinishedIdentifier = `OPEN-${Date.now()}`;
+  const phoneLast4 = "2468";
+  const unfinishedPhoneLast4 = "1357";
   const unfinished = await request.post("/api/exam/start", { data: {
-    name: "未提交候选人", position: "产品运营", identifier: unfinishedIdentifier,
+    name: "未提交候选人", position: "产品运营", phoneLast4: unfinishedPhoneLast4,
     examCode: "AI2026", aiTools: ["Codex"], aiExperience: "半年以内",
     usedCodingAI: false, declaration: true, continuousConfirmed: true,
   } });
@@ -16,16 +16,24 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
     await route.continue();
   });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "面试者 AI 使用能力测试" })).toBeVisible();
+  await expect(page).toHaveTitle("AI 使用能力测试");
+  await expect(page.getByRole("heading", { name: "AI 使用能力测试" })).toBeVisible();
   await expect(page.getByText("60 分钟", { exact: true })).toBeVisible();
   await expect(page.getByText("24 题", { exact: true })).toBeVisible();
   await expect(page.getByText(/考试开始后计时不可暂停。关闭页面/)).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: /考试开始后计时不可暂停/ })).toHaveCount(0);
   await page.getByRole("button", { name: "开始考试" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("请输入手机号后四位", { exact: true })).toBeVisible();
   await page.getByLabel("姓名 *").fill("端到端候选人");
   await page.getByLabel("应聘岗位 *").fill("产品运营");
-  await page.getByLabel("手机号后四位 / 候选人编号 *").fill(identifier);
+  await page.getByLabel("手机号后四位 *").fill("12A三");
+  await expect(page.getByLabel("手机号后四位 *")).toHaveValue("12");
+  await page.getByRole("button", { name: "开始考试" }).click();
+  await expect(page.getByText("手机号后四位必须为4位数字", { exact: true })).toBeVisible();
+  await page.getByLabel("手机号后四位 *").fill("12345");
+  await expect(page.getByLabel("手机号后四位 *")).toHaveValue("1234");
+  await page.getByLabel("手机号后四位 *").fill(phoneLast4);
   await page.getByLabel("考试码 *").fill("AI2026");
   await page.getByLabel("AI 使用时长 *").selectOption({ label: "1—2 年" });
   await page.getByText("Codex", { exact: true }).click();
@@ -65,7 +73,7 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
   await page.goto("/");
   await page.getByLabel("姓名 *").fill("端到端候选人");
   await page.getByLabel("应聘岗位 *").fill("产品运营");
-  await page.getByLabel("手机号后四位 / 候选人编号 *").fill(identifier);
+  await page.getByLabel("手机号后四位 *").fill(phoneLast4);
   await page.getByLabel("考试码 *").fill("AI2026");
   await page.getByLabel("AI 使用时长 *").selectOption({ label: "1—2 年" });
   await page.getByText("Codex", { exact: true }).click();
@@ -130,11 +138,11 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
   await expect(page.getByText(/未提交|异常记录/, { exact: true })).toHaveCount(0);
   await expect(page.getByText("未完成", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "候选人" }).click();
-  await page.getByPlaceholder("搜索姓名/编号").fill(unfinishedIdentifier);
+  await page.getByPlaceholder("搜索姓名/手机号后四位").fill(unfinishedPhoneLast4);
   await expect(page.getByText("暂无匹配记录", { exact: true })).toBeVisible();
-  await page.getByPlaceholder("搜索姓名/编号").fill(identifier);
-  const candidateRow = page.getByRole("row").filter({ hasText: identifier });
-  await expect(candidateRow.getByText(identifier, { exact: true })).toBeVisible();
+  await page.getByPlaceholder("搜索姓名/手机号后四位").fill(phoneLast4);
+  const candidateRow = page.getByRole("row").filter({ hasText: phoneLast4 });
+  await expect(candidateRow.getByText(phoneLast4, { exact: true })).toBeVisible();
   await expect(candidateRow.getByText("0/4", { exact: true })).toBeVisible();
   await expect(candidateRow.getByText("待评分", { exact: true })).toBeVisible();
   await expect(candidateRow.getByText("待人工评分", { exact: true })).toBeVisible();
@@ -154,7 +162,7 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
     const response = await fetch(`/api/admin/candidates?search=${encodeURIComponent(value)}`);
     const payload = await response.json();
     return payload.candidates[0].id as string;
-  }, identifier);
+  }, phoneLast4);
   const invalidGrade = await page.evaluate(async ({ candidateId: target }) => {
     const response = await fetch(`/api/admin/candidates/${target}/grade`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ questionId: "office-01", breakdown: { information: 3 } }) });
     return { status: response.status, body: await response.json() };

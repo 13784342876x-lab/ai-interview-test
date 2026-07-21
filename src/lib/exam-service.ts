@@ -29,7 +29,7 @@ export class EmptyExpiredExamError extends Error {}
 export type StartExamInput = {
   name: string;
   position: string;
-  identifier: string;
+  phoneLast4: string;
   aiTools: string[];
   aiExperience: string;
   usedCodingAI: boolean;
@@ -37,10 +37,10 @@ export type StartExamInput = {
   continuousConfirmed: true;
 };
 
-export async function inspectExistingCandidateExam(examCode: string, identifier: string, now = new Date()) {
+export async function inspectExistingCandidateExam(examCode: string, phoneLast4: string, now = new Date()) {
   await finalizeExpiredExams(now);
   const candidate = await prisma.candidate.findUnique({
-    where: { examCode_identifier: { examCode, identifier } },
+    where: { examCode_identifier: { examCode, identifier: phoneLast4 } },
     select: {
       id: true,
       status: true,
@@ -236,13 +236,13 @@ export async function startOrResumeCandidate(input: StartExamInput, now = new Da
   const proposedId = randomUUID();
   const expiresAt = new Date(now.getTime() + EXAM_DURATION_MINUTES * 60_000);
   let candidate = await prisma.candidate.upsert({
-    where: { examCode_identifier: { examCode: input.examCode, identifier: input.identifier } },
+    where: { examCode_identifier: { examCode: input.examCode, identifier: input.phoneLast4 } },
     update: {},
     create: {
       id: proposedId,
       name: input.name,
       position: input.position,
-      identifier: input.identifier,
+      identifier: input.phoneLast4,
       aiTools: JSON.stringify(input.aiTools),
       aiExperience: input.aiExperience,
       usedCodingAI: input.usedCodingAI,

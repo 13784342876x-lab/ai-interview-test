@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
   });
 
   if (params.get("format") === "csv") {
-    const header = ["姓名", "应聘岗位", "候选人编号", "考试版本", "开始时间", "提交时间", "提交方式", "用时", "客观题得分", "第21题得分（AI协助办公）", "第22题得分（结果核验）", "第23题得分（安全合规）", "第24题得分（AI应用）", "人工评分合计", "最终总分", "评分状态", "能力等级"];
+    const header = ["姓名", "应聘岗位", "手机号后四位", "考试版本", "开始时间", "提交时间", "提交方式", "用时", "客观题得分", "第21题得分（AI协助办公）", "第22题得分（结果核验）", "第23题得分（安全合规）", "第24题得分（AI应用）", "人工评分合计", "最终总分", "评分状态", "能力等级"];
     const content = csvDocument([header, ...rows.map((candidate) => [
       candidate.name,
       candidate.position,
@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
       id: candidate.id,
       name: candidate.name,
       position: candidate.position,
-      identifier: candidate.identifier,
+      phoneLast4: candidate.identifier,
       startedAt: candidate.startedAt,
       submittedAt: candidate.submittedAt,
       submissionMode: candidate.submissionMode,

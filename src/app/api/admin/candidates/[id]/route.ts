@@ -28,7 +28,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     id: candidate.id,
     name: candidate.name,
     position: candidate.position,
-    identifier: candidate.identifier,
+    phoneLast4: candidate.identifier,
     examVersion: candidate.examVersion,
     startedAt: candidate.startedAt,
     submittedAt: candidate.submittedAt,

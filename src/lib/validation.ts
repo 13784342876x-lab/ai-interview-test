@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { PHONE_LAST4_EMPTY_ERROR, PHONE_LAST4_FORMAT_ERROR, PHONE_LAST4_PATTERN } from "@/lib/phone-last4";
 
 export const preflightExamSchema = z.object({
   name: z.string().trim().min(2).max(50),
   position: z.string().trim().min(2).max(80),
-  identifier: z.string().trim().min(4).max(30).regex(/^[\w\-\u4e00-\u9fa5]+$/),
+  phoneLast4: z.string().min(1, PHONE_LAST4_EMPTY_ERROR).regex(PHONE_LAST4_PATTERN, PHONE_LAST4_FORMAT_ERROR),
   aiTools: z.array(z.string().trim().min(1).max(40)).min(1).max(15),
   aiExperience: z.string().trim().min(1).max(30),
   usedCodingAI: z.boolean(),

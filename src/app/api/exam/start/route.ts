@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { startExamSchema } from "@/lib/validation";
 import { setCandidateSession } from "@/lib/auth";
 import { startOrResumeCandidate } from "@/lib/exam-service";
+import { phoneLast4ValidationError } from "@/lib/phone-last4";
 
 export async function POST(request: Request) {
-  const parsed = startExamSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "请完整填写信息并确认安全声明与连续计时规则" }, { status: 400 });
+  const body = await request.json().catch(() => null);
+  const parsed = startExamSchema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: phoneLast4ValidationError(body?.phoneLast4) || "请完整填写信息并确认安全声明与连续计时规则" }, { status: 400 });
   const data = parsed.data;
   if (data.examCode !== (process.env.EXAM_CODE || "AI2026")) {
     return NextResponse.json({ error: "考试码无效" }, { status: 400 });
