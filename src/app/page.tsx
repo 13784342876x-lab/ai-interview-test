@@ -18,13 +18,13 @@ export default function Home() {
           <h1 className="mt-5 text-4xl font-bold tracking-tight text-slate-950 sm:text-5xl">面试者 AI 使用能力测试</h1>
           <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-600">允许使用任意 AI 工具。我们关注的不是复杂提示词，而是你如何选择工具、完成工作、核验结果、解决问题并保护数据安全。</p>
           <div className="mt-8 grid grid-cols-3 gap-3">
-            {[['75 分钟','考试时间'],['100 分','考试总分'],['5 个','能力模块']].map(([value,label]) => <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xl font-bold text-slate-900">{value}</p><p className="mt-1 text-xs text-slate-500">{label}</p></div>)}
+            {[['75 分钟','考试时间'],['100 分','考试总分'],['5 个','题型部分']].map(([value,label]) => <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xl font-bold text-slate-900">{value}</p><p className="mt-1 text-xs text-slate-500">{label}</p></div>)}
           </div>
           <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="font-semibold text-slate-900">考试说明</h2>
             <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-600">
               <li>• 可使用 ChatGPT、Codex、DeepSeek、Kimi、豆包、Claude、Gemini、Cursor 等工具。</li>
-              <li>• 客观题由系统评分，办公、核验、编程和安全情景由面试官评分。</li>
+              <li>• 客观题由系统评分，文字作答题和 AI 应用搭建题由面试官评分。</li>
               <li>• 页面会自动保存；时间结束自动提交，提交后不可修改且不展示标准答案。</li>
               <li>• AI 仅作辅助，所有对外内容和业务判断都需要你人工复核。</li>
             </ul>

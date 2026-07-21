@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatCountdown, isAnswered, remainingSeconds } from "@/lib/timer";
-import { QuestionTypeBadge, questionTypeInfo } from "@/components/question-type";
+import { EXAM_PARTS, examPartForType } from "@/lib/question-order";
 
-type Question = { id: string; section: "BASICS"|"OFFICE"|"VERIFICATION"|"CODING"|"SAFETY"; type: string; title: string; prompt: string; context?: string|null; options?: string[]|null; score: number; order: number };
+type Question = { id: string; type: string; title: string; prompt: string; context?: string|null; options?: string[]|null; score: number; order: number };
 type Candidate = { name: string; expiresAt: string; submittedAt?: string|null; status: string; answers: { questionId: string; value: unknown }[]; uploads: Upload[] };
 type Upload = { id: string; originalName: string; size: number };
-const SECTIONS: Record<string, string> = { BASICS: "一、基础与工具", OFFICE: "二、办公实操", VERIFICATION: "三、结果核验", CODING: "四、Vibe Coding", SAFETY: "五、安全合规" };
 
 export function ExamWorkspace() {
   const [candidate, setCandidate] = useState<Candidate|null>(null);
@@ -79,6 +78,10 @@ export function ExamWorkspace() {
   if (error && !candidate) return <div className="grid min-h-screen place-items-center bg-slate-50 p-6"><div className="card max-w-md p-8 text-center"><h1 className="text-xl font-bold">无法进入考试</h1><p className="mt-3 text-slate-600">{error}</p><a className="btn-primary mt-6 inline-block" href="/">返回首页</a></div></div>;
   if (!candidate || !question) return <div className="grid min-h-screen place-items-center text-sm text-slate-500">正在加载试卷…</div>;
   if (candidate.submittedAt) return <Submitted name={candidate.name} submittedAt={candidate.submittedAt} notice={error} />;
+  const currentPart = examPartForType(question.type);
+  const firstQuestionInPart = questions.findIndex((item) => examPartForType(item.type).id === currentPart.id);
+  const isPartStart = current === firstQuestionInPart;
+  const isAiBuild = currentPart.id === "AI_BUILD";
 
   return <div className="min-h-screen bg-slate-50">
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -91,17 +94,17 @@ export function ExamWorkspace() {
       <aside className="border-b border-slate-200 bg-white p-4 lg:sticky lg:top-[65px] lg:h-[calc(100vh-65px)] lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <div className="mb-4 flex items-center justify-between text-xs"><span className="text-slate-500">完成进度</span><span className="font-semibold text-blue-700">{questions.length - incomplete.length}/{questions.length}</span></div>
         <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-blue-600" style={{ width: `${(questions.length-incomplete.length)/questions.length*100}%` }} /></div>
-        <nav className="mt-5 max-h-56 space-y-4 overflow-y-auto lg:max-h-none">{Object.entries(SECTIONS).map(([section, name]) => <div key={section}><p className="mb-2 text-xs font-semibold text-slate-500">{name}</p><div className="grid grid-cols-8 gap-1.5 lg:grid-cols-5">{questions.map((q, i) => {
-          if (q.section !== section) return null;
-          const typeInfo = questionTypeInfo(q.type);
-          return <button key={q.id} onClick={() => setCurrent(i)} aria-label={`第${i+1}题`} title={`${typeInfo.categoryLabel} · ${typeInfo.label}`} className={`relative grid aspect-square place-items-center rounded-lg border text-xs font-semibold ${current===i ? 'border-blue-700 bg-blue-700 text-white' : isAnswered(answers[q.id]) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-white text-slate-500 hover:border-blue-300'}`}><span>{i+1}</span><span aria-hidden="true" className={`absolute right-0.5 top-0 text-[8px] leading-none ${current===i ? 'text-blue-100' : 'text-slate-400'}`}>{typeInfo.category}</span></button>;
-        })}</div></div>)}</nav>
+        <nav aria-label="按题型分组的答题导航" className="mt-5 max-h-56 space-y-4 overflow-y-auto lg:max-h-none">{EXAM_PARTS.map((part) => {
+          const partQuestions = questions.map((item, index) => ({ item, index })).filter(({ item }) => examPartForType(item.type).id === part.id);
+          if (partQuestions.length === 0) return null;
+          return <section key={part.id} aria-label={part.navLabel}><p className="mb-2 text-xs font-semibold text-slate-600">{part.navLabel}</p><div className="grid grid-cols-8 gap-1.5 lg:grid-cols-5">{partQuestions.map(({ item, index }) => <button key={item.id} onClick={() => setCurrent(index)} aria-label={`第${index+1}题`} title={`第 ${index+1} 题：${item.title}`} className={`grid aspect-square place-items-center rounded-lg border text-xs font-semibold ${current===index ? 'border-blue-700 bg-blue-700 text-white' : isAnswered(answers[item.id]) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-white text-slate-500 hover:border-blue-300'}`}>{index+1}</button>)}</div></section>;
+        })}</nav>
         <div className="mt-5 border-t border-slate-200 pt-4"><div className="mb-3 flex gap-4 text-xs text-slate-500"><span>● <b className="text-emerald-600">已完成</b></span><span>○ 未完成</span></div><button onClick={() => setConfirming(true)} className="btn-primary w-full">提交试卷</button></div>
       </aside>
       <main className="p-4 sm:p-7 lg:p-10"><div className="mx-auto max-w-4xl">
         {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}<button className="float-right" onClick={()=>setError("")}>×</button></div>}
-        <div className="card overflow-hidden"><div className="border-b border-slate-200 px-5 py-5 sm:px-8"><div className="flex items-center justify-between"><span className="text-sm font-semibold text-blue-700">第 {current+1} 题 · {SECTIONS[question.section]}</span><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">{question.score} 分</span></div><div className="mt-3 flex flex-wrap items-center gap-2"><h1 className="text-xl font-bold text-slate-950 sm:text-2xl">{question.title}</h1><QuestionTypeBadge type={question.type} /></div><p className="mt-3 whitespace-pre-line text-sm leading-7 text-slate-600">{question.prompt}</p><p className="mt-2 text-sm font-medium text-slate-500">{questionTypeInfo(question.type).hint}</p></div>
-          <div className="p-5 sm:p-8">{question.context && <div className="mb-6 rounded-xl border border-blue-100 bg-blue-50/60 p-5"><p className="mb-2 text-xs font-bold uppercase tracking-wide text-blue-700">题目材料</p><p className="whitespace-pre-line text-sm leading-7 text-slate-700">{question.context}</p></div>}<AnswerField question={question} value={answers[question.id]} onChange={(v) => change(question.id, v)} onUploads={(uploads) => setCandidate((c) => c ? {...c, uploads} : c)} uploads={candidate.uploads} /></div>
+        <div className={`card overflow-hidden ${isAiBuild ? "ring-1 ring-blue-200" : ""}`}><div className="border-b border-slate-200 px-5 py-5 sm:px-8"><div className="flex items-center justify-between gap-3"><span className="text-sm font-semibold text-blue-700">{currentPart.title} · 第 {current+1} 题</span><span className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">{question.score} 分</span></div>{isPartStart && <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/70 p-4" aria-label={`${currentPart.navLabel}作答说明`}><p className="text-sm leading-6 text-blue-950">{currentPart.description}</p></div>}<h1 className="mt-4 text-xl font-bold text-slate-950 sm:text-2xl">{isAiBuild ? "AI 应用搭建题" : question.title}</h1>{isAiBuild && <p className="mt-2 text-sm font-semibold text-slate-700">任务：{question.title}</p>}<p className="mt-3 whitespace-pre-line text-sm leading-7 text-slate-600">{question.prompt}</p></div>
+          <div className={`p-5 sm:p-8 ${isAiBuild ? "bg-blue-50/20" : ""}`}>{question.context && <div className="mb-6 rounded-xl border border-blue-100 bg-blue-50/60 p-5"><p className="mb-2 text-xs font-bold uppercase tracking-wide text-blue-700">题目材料</p><p className="whitespace-pre-line text-sm leading-7 text-slate-700">{question.context}</p></div>}<AnswerField question={question} value={answers[question.id]} onChange={(v) => change(question.id, v)} onUploads={(uploads) => setCandidate((c) => c ? {...c, uploads} : c)} uploads={candidate.uploads} /></div>
         </div>
         <div className="mt-5 flex justify-between"><button className="btn-secondary" disabled={current===0} onClick={() => setCurrent((i)=>i-1)}>上一题</button><button className="btn-primary" onClick={() => current === questions.length-1 ? setConfirming(true) : setCurrent((i)=>i+1)}>{current===questions.length-1 ? '检查并提交' : '下一题'}</button></div>
       </div></main>
@@ -110,7 +113,7 @@ export function ExamWorkspace() {
   </div>;
 }
 
-function AnswerField({ question, value, onChange, uploads, onUploads }: { question: Question; value: unknown; onChange: (v: unknown)=>void; uploads: Upload[]; onUploads:(v:Upload[])=>void }) {
+export function AnswerField({ question, value, onChange, uploads, onUploads }: { question: Question; value: unknown; onChange: (v: unknown)=>void; uploads: Upload[]; onUploads:(v:Upload[])=>void }) {
   if (["SINGLE","TRUE_FALSE","SCENARIO_CHOICE"].includes(question.type)) return <div className="space-y-3">{question.options?.map((option) => <label key={option} className={`flex cursor-pointer gap-3 rounded-xl border p-4 text-sm ${value===option?'border-blue-500 bg-blue-50':'border-slate-200 hover:border-blue-300'}`}><input type="radio" name={question.id} checked={value===option} onChange={()=>onChange(option)} className="mt-0.5 accent-blue-700"/><span>{option}</span></label>)}</div>;
   if (question.type === "MULTIPLE") { const selected = Array.isArray(value) ? value as string[] : []; return <div className="space-y-3">{question.options?.map((option) => <label key={option} className={`flex cursor-pointer gap-3 rounded-xl border p-4 text-sm ${selected.includes(option)?'border-blue-500 bg-blue-50':'border-slate-200 hover:border-blue-300'}`}><input type="checkbox" checked={selected.includes(option)} onChange={()=>onChange(selected.includes(option)?selected.filter((x)=>x!==option):[...selected,option])} className="mt-0.5 accent-blue-700"/><span>{option}</span></label>)}</div>; }
   if (question.type === "CODING_SUBMISSION") return <CodingAnswer value={(value && typeof value==='object' ? value : {}) as Record<string,string>} onChange={onChange} uploads={uploads} onUploads={onUploads} />;

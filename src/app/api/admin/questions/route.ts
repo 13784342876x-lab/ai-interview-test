@@ -3,11 +3,12 @@ import { isAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { safeText } from "@/lib/validation";
 import { QuestionType, Section } from "@prisma/client";
+import { sortExamQuestions } from "@/lib/question-order";
 
 export async function GET() {
   if (!(await isAdmin())) return NextResponse.json({ error: "未授权" }, { status: 401 });
   const questions = await prisma.question.findMany({ orderBy: { order: "asc" } });
-  return NextResponse.json({ questions: questions.map((q) => ({ ...q, options: q.options ? JSON.parse(q.options) : [], correctAnswer: q.correctAnswer ? JSON.parse(q.correctAnswer) : null })) });
+  return NextResponse.json({ questions: sortExamQuestions(questions).map((q) => ({ ...q, options: q.options ? JSON.parse(q.options) : [], correctAnswer: q.correctAnswer ? JSON.parse(q.correctAnswer) : null })) });
 }
 
 export async function POST(request: Request) {

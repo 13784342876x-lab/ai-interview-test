@@ -15,10 +15,12 @@ export async function GET() {
   const questions = await publicQuestions();
   return NextResponse.json({
     candidate: {
-      ...candidate,
-      aiTools: JSON.parse(candidate!.aiTools),
-      abilityTags: JSON.parse(candidate!.abilityTags),
-      answers: candidate!.answers.map((a) => ({ ...a, value: JSON.parse(a.value) })),
+      name: candidate!.name,
+      expiresAt: candidate!.expiresAt,
+      submittedAt: candidate!.submittedAt,
+      status: candidate!.status,
+      answers: candidate!.answers.map((a) => ({ questionId: a.questionId, value: JSON.parse(a.value) })),
+      uploads: candidate!.uploads.map((upload) => ({ id: upload.id, originalName: upload.originalName, size: upload.size })),
     },
     questions,
   });

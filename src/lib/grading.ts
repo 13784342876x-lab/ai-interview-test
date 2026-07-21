@@ -26,8 +26,8 @@ export const MANUAL_GRADING_MODULES = [
   },
   {
     id: "CODING",
-    label: "Vibe Coding 实操",
-    shortLabel: "Vibe Coding",
+    label: "AI 应用搭建题（Vibe Coding 实操）",
+    shortLabel: "AI 应用搭建题",
     maxScore: 25,
     criteria: [
       { id: "runnable", label: "页面可以运行", maxScore: 5 },

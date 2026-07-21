@@ -1,13 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { abilityLevel, abilityTags, scoreObjectiveAnswers } from "@/lib/scoring";
 import { gradingProgress } from "@/lib/grading";
+import { sortExamQuestions } from "@/lib/question-order";
 
 export async function publicQuestions() {
   const questions = await prisma.question.findMany({ where: { enabled: true }, orderBy: { order: "asc" } });
-  return questions.map((question) => ({
-    id: question.id, section: question.section, type: question.type, title: question.title,
+  return sortExamQuestions(questions).map((question) => ({
+    id: question.id, type: question.type, title: question.title,
     prompt: question.prompt, context: question.context, score: question.score, order: question.order,
-    enabled: question.enabled, createdAt: question.createdAt, updatedAt: question.updatedAt,
     options: question.options ? JSON.parse(question.options) : null,
   }));
 }

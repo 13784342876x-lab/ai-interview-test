@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { gradingProgress, gradingStatusLabel } from "@/lib/grading";
+import { compareExamQuestions } from "@/lib/question-order";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await isAdmin())) return NextResponse.json({ error: "未授权" }, { status: 401 });
@@ -12,6 +13,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   });
   if (!candidate) return NextResponse.json({ error: "候选人不存在" }, { status: 404 });
   const progress = gradingProgress(candidate.grades);
+  const sortedAnswers = [...candidate.answers].sort((a, b) => compareExamQuestions(a.question, b.question));
   return NextResponse.json({ candidate: {
     ...candidate,
     aiTools: JSON.parse(candidate.aiTools), abilityTags: progress.status === "GRADED" ? JSON.parse(candidate.abilityTags) : [],
@@ -19,7 +21,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     gradingStatus: gradingStatusLabel(progress.status),
     finalScore: progress.status === "GRADED" ? candidate.totalScore : null,
     abilityLevel: progress.status === "GRADED" ? candidate.abilityLevel : null,
-    answers: candidate.answers.map((a) => ({ ...a, value: JSON.parse(a.value), question: { ...a.question, options: a.question.options ? JSON.parse(a.question.options) : null, correctAnswer: a.question.correctAnswer ? JSON.parse(a.question.correctAnswer) : null } })),
+    answers: sortedAnswers.map((a) => ({ ...a, value: JSON.parse(a.value), question: { ...a.question, options: a.question.options ? JSON.parse(a.question.options) : null, correctAnswer: a.question.correctAnswer ? JSON.parse(a.question.correctAnswer) : null } })),
     grades: candidate.grades.map((g) => ({ ...g, breakdown: JSON.parse(g.breakdown), riskTags: JSON.parse(g.riskTags) })),
   } });
 }

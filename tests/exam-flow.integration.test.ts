@@ -22,6 +22,9 @@ describe("提交锁定、自动评分和管理员评分", () => {
     }
     const saved = await prisma.answer.count({ where: { candidateId } });
     expect(saved).toBe(17);
+    const historicalAnswer = await prisma.answer.findUniqueOrThrow({ where: { candidateId_questionId: { candidateId, questionId: "basic-03" } }, include: { question: true } });
+    expect(historicalAnswer.questionId).toBe("basic-03");
+    expect(historicalAnswer.question.id).toBe("basic-03");
     const submitted = await submitCandidate(candidateId);
     expect(submitted.objectiveScore).toBe(25);
     expect(submitted.status).toBe("SUBMITTED");
