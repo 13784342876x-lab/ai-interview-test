@@ -12,10 +12,11 @@ export async function GET() {
     await submitCandidate(id);
     candidate = await prisma.candidate.findUnique({ where: { id }, include: { answers: true, uploads: true } });
   }
-  const questions = await publicQuestions();
+  const questions = await publicQuestions(candidate!.examVersion);
   return NextResponse.json({
     candidate: {
       name: candidate!.name,
+      examVersion: candidate!.examVersion,
       expiresAt: candidate!.expiresAt,
       submittedAt: candidate!.submittedAt,
       status: candidate!.status,

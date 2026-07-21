@@ -3,6 +3,7 @@ import { isAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { csvDocument } from "@/lib/csv";
 import { gradingProgress, gradingStatusLabel } from "@/lib/grading";
+import { objectiveMaxForVersion } from "@/lib/exam-version";
 
 export async function GET(request: NextRequest) {
   if (!(await isAdmin())) return NextResponse.json({ error: "未授权" }, { status: 401 });
@@ -28,7 +29,7 @@ export async function GET(request: NextRequest) {
   });
 
   let rows = candidates.map((candidate) => {
-    const progress = gradingProgress(candidate.grades);
+    const progress = gradingProgress(candidate.grades, candidate.examVersion);
     return {
       ...candidate,
       gradingProgress: progress,
@@ -36,6 +37,7 @@ export async function GET(request: NextRequest) {
       gradingStatusLabel: recordView === "unsubmitted" ? "未提交" : gradingStatusLabel(progress.status),
       finalScore: progress.status === "GRADED" ? candidate.totalScore : null,
       finalAbilityLevel: progress.status === "GRADED" ? candidate.abilityLevel : null,
+      objectiveMaxScore: objectiveMaxForVersion(candidate.examVersion),
     };
   });
 

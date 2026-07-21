@@ -67,6 +67,7 @@ model Candidate {
   usedCodingAI     Boolean
   declaration      Boolean
   examCode         String
+  examVersion      String        @default("v1")
   startedAt        DateTime      @default(now())
   expiresAt        DateTime
   submittedAt      DateTime?

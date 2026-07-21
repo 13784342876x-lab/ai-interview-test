@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-export const SECTION_NAMES: Record<string, string> = { BASICS: "基础与工具", OFFICE: "办公实操", VERIFICATION: "结果核验", CODING: "AI 应用搭建题（Vibe Coding）", SAFETY: "安全合规" };
+export const SECTION_NAMES: Record<string, string> = { BASICS: "基础与工具", OFFICE: "办公实操", VERIFICATION: "结果核验", CODING: "AI 应用（Vibe Coding）", SAFETY: "安全合规" };
 
 export function PageHead({ title, desc, action }: { title: string; desc: string; action?: ReactNode }) {
   return <header className="border-b border-slate-200 bg-white px-5 py-5 sm:px-8"><div className="flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-bold">{title}</h1><p className="mt-1 text-sm text-slate-500">{desc}</p></div>{action}</div></header>;

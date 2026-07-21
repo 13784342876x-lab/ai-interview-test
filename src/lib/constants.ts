@@ -1,14 +1,14 @@
-export const EXAM_DURATION_MINUTES = Number(process.env.NEXT_PUBLIC_EXAM_DURATION_MINUTES || 75);
+export const EXAM_DURATION_MINUTES = Number(process.env.NEXT_PUBLIC_EXAM_DURATION_MINUTES || 60);
 export const EXAM_TOTAL_SCORE = 100;
 export const SECTION_META = {
-  BASICS: { name: "AI 基础理解与工具选择", maxScore: 15 },
-  OFFICE: { name: "AI 协助办公实操", maxScore: 25 },
-  VERIFICATION: { name: "AI 结果核验与修正", maxScore: 20 },
-  CODING: { name: "Vibe Coding 实操", maxScore: 25 },
-  SAFETY: { name: "安全合规", maxScore: 15 },
+  BASICS: { name: "AI 基础理解与工具选择", maxScore: 24 },
+  OFFICE: { name: "AI 协助办公实操", maxScore: 10 },
+  VERIFICATION: { name: "AI 结果核验与修正", maxScore: 12 },
+  CODING: { name: "AI 应用（Vibe Coding 实操）", maxScore: 32 },
+  SAFETY: { name: "安全合规", maxScore: 22 },
 } as const;
 
-export const GRADE_MAX = { OFFICE: 25, VERIFICATION: 20, CODING: 25, SAFETY: 5 } as const;
+export const GRADE_MAX = { OFFICE: 10, VERIFICATION: 10, CODING: 30, SAFETY: 10 } as const;
 export const ALLOWED_UPLOADS = {
   ".zip": ["application/zip", "application/x-zip-compressed"],
   ".html": ["text/html"],

@@ -10,7 +10,7 @@ export async function GET() {
     orderBy: { submittedAt: "desc" },
   });
   const summary = gradingDashboardSummary(candidates);
-  const gradedCandidates = candidates.filter((candidate) => candidate.submittedAt && gradingProgress(candidate.grades).status === "GRADED");
+  const gradedCandidates = candidates.filter((candidate) => candidate.submittedAt && gradingProgress(candidate.grades, candidate.examVersion).status === "GRADED");
   const average = (values: number[]) => values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length * 10) / 10 : 0;
   const moduleScores = { BASICS: [] as number[], OFFICE: [] as number[], VERIFICATION: [] as number[], CODING: [] as number[], SAFETY: [] as number[] };
 
@@ -30,7 +30,7 @@ export async function GET() {
   ];
 
   const recent = candidates.filter((candidate) => candidate.submittedAt).slice(0, 8).map((candidate) => {
-    const progress = gradingProgress(candidate.grades);
+    const progress = gradingProgress(candidate.grades, candidate.examVersion);
     return {
       id: candidate.id,
       name: candidate.name,

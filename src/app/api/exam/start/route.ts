@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { startExamSchema } from "@/lib/validation";
 import { EXAM_DURATION_MINUTES } from "@/lib/constants";
 import { setCandidateSession } from "@/lib/auth";
+import { CURRENT_EXAM_VERSION } from "@/lib/exam-version";
 
 export async function POST(request: Request) {
   const parsed = startExamSchema.safeParse(await request.json().catch(() => null));
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
       usedCodingAI: data.usedCodingAI,
       declaration: true,
       examCode: data.examCode,
+      examVersion: CURRENT_EXAM_VERSION,
       startedAt,
       expiresAt: new Date(startedAt.getTime() + EXAM_DURATION_MINUTES * 60_000),
     },

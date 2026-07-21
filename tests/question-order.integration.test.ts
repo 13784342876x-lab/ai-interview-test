@@ -5,20 +5,20 @@ import { examPartForType, sortExamQuestions } from "@/lib/question-order";
 import { publicQuestions } from "@/lib/exam-service";
 
 describe("固定试卷题型顺序", () => {
-  it("数据库排序值连续、总分为 100，AI 应用搭建题为最后一题", async () => {
+  it("数据库排序值连续、总分为 100，AI 应用为最后一题", async () => {
     const questions = sortExamQuestions(await prisma.question.findMany({ where: { enabled: true }, orderBy: { order: "asc" } }));
-    expect(questions.map((question) => question.order)).toEqual(Array.from({ length: 21 }, (_, index) => index + 1));
+    expect(questions.map((question) => question.order)).toEqual(Array.from({ length: 24 }, (_, index) => index + 1));
     expect(questions.reduce((sum, question) => sum + question.score, 0)).toBe(100);
-    expect(questions.at(-1)).toMatchObject({ id: "coding-01", type: "CODING_SUBMISSION", order: 21, score: 25 });
+    expect(questions.at(-1)).toMatchObject({ id: "coding-01", type: "CODING_SUBMISSION", order: 24, score: 30 });
   });
 
-  it("所有题目按单选、多选、判断、主观、AI 应用搭建题连续分组", async () => {
+  it("所有题目按单选、多选、判断、主观、AI 应用连续分组", async () => {
     const questions = sortExamQuestions(await prisma.question.findMany({ where: { enabled: true } }));
     const groups = questions.map((question) => examPartForType(question.type).id);
     expect(groups).toEqual([
       ...Array(10).fill("SINGLE_CHOICE"),
-      ...Array(4).fill("MULTIPLE_CHOICE"),
-      ...Array(3).fill("TRUE_FALSE"),
+      ...Array(5).fill("MULTIPLE_CHOICE"),
+      ...Array(5).fill("TRUE_FALSE"),
       ...Array(3).fill("SUBJECTIVE"),
       "AI_BUILD",
     ]);
@@ -30,11 +30,11 @@ describe("固定试卷题型顺序", () => {
       return result;
     }, {});
     expect(summary).toEqual({
-      SINGLE_CHOICE: { count: 10, score: 15 },
-      MULTIPLE_CHOICE: { count: 4, score: 6 },
-      TRUE_FALSE: { count: 3, score: 4 },
-      SUBJECTIVE: { count: 3, score: 50 },
-      AI_BUILD: { count: 1, score: 25 },
+      SINGLE_CHOICE: { count: 10, score: 20 },
+      MULTIPLE_CHOICE: { count: 5, score: 10 },
+      TRUE_FALSE: { count: 5, score: 10 },
+      SUBJECTIVE: { count: 3, score: 30 },
+      AI_BUILD: { count: 1, score: 30 },
     });
   });
 
@@ -45,10 +45,26 @@ describe("固定试卷题型顺序", () => {
     expect(migration).not.toMatch(/DELETE|INSERT|UPDATE "Answer"/i);
   });
 
+  it("v2 迁移保留历史成绩和答案，只追加版本字段并原地更新题库", () => {
+    const migration = readFileSync("prisma/migrations/202607210002_exam_v2_rebalance/migration.sql", "utf8");
+    expect(migration).toContain('ADD COLUMN "examVersion"');
+    expect(migration).toContain("INSERT OR IGNORE INTO \"Question\"");
+    expect(migration).not.toMatch(/DELETE\s+FROM\s+"?(Candidate|Answer|Grade|Upload)"?/i);
+    expect(migration).not.toMatch(/UPDATE\s+"?(Candidate|Answer|Grade|Upload)"?/i);
+  });
+
   it("候选人题目接口保持相同顺序且不返回能力模块或评分数据", async () => {
     const questions = await publicQuestions();
     expect(questions[0]).toMatchObject({ id: "basic-03", order: 1 });
-    expect(questions.at(-1)).toMatchObject({ id: "coding-01", order: 21 });
-    expect(questions.every((question) => !("section" in question) && !("correctAnswer" in question) && !("rubric" in question))).toBe(true);
+    expect(questions.at(-1)).toMatchObject({ id: "coding-01", order: 24 });
+    expect(questions.every((question) => !("title" in question) && !("section" in question) && !("correctAnswer" in question) && !("rubric" in question))).toBe(true);
+  });
+
+  it("历史 v1 仍返回原 21 题、原顺序和原分值", async () => {
+    const questions = await publicQuestions("v1");
+    expect(questions).toHaveLength(21);
+    expect(questions.reduce((sum, question) => sum + question.score, 0)).toBe(100);
+    expect(questions.at(-1)).toMatchObject({ id: "coding-01", order: 21, score: 25 });
+    expect(questions.some((question) => question.id === "verify-multiple-01")).toBe(false);
   });
 });

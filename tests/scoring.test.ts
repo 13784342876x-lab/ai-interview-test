@@ -15,9 +15,12 @@ describe("客观题评分", () => {
     expect(scoreObjectiveAnswers(questions, answers).total).toBe(5);
     expect(normalizeAnswer(["乙", "甲"])).toEqual(["乙", "甲"]);
   });
-  it("严格拒绝多选题的多选项和错误项", () => {
-    const q = [{ id: "x", score: 5, correctAnswer: JSON.stringify(["甲", "乙"]) }];
+  it("多选题必须全部选对，少选、错选和多选均为 0 分", () => {
+    const q = [{ id: "x", score: 2, correctAnswer: JSON.stringify(["甲", "乙"]) }];
+    expect(scoreObjectiveAnswers(q, [{ questionId: "x", value: JSON.stringify(["甲"]) }]).total).toBe(0);
+    expect(scoreObjectiveAnswers(q, [{ questionId: "x", value: JSON.stringify(["甲", "丙"]) }]).total).toBe(0);
     expect(scoreObjectiveAnswers(q, [{ questionId: "x", value: JSON.stringify(["甲", "乙", "丙"]) }]).total).toBe(0);
+    expect(scoreObjectiveAnswers(q, [{ questionId: "x", value: JSON.stringify(["乙", "甲"]) }]).total).toBe(2);
   });
   it("生成等级与能力标签，但不生成录用结论", () => {
     expect(abilityLevel(85)).toBe("熟练使用");

@@ -2,15 +2,15 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { AnswerField } from "@/components/exam-workspace";
+import { AnswerField, candidateQuestionHeading, isQuestionAnswered } from "@/components/exam-workspace";
 import { EXAM_PARTS, examPartForType, sortExamQuestions } from "@/lib/question-order";
 
 const baseQuestion = { id: "question", title: "测试题", prompt: "请选择", score: 1, order: 1, options: ["甲", "乙"] };
 const noop = () => undefined;
 
 describe("候选人按题型组织试卷", () => {
-  it("按单选、多选、判断、主观、AI 应用搭建题定义五个部分", () => {
-    expect(EXAM_PARTS.map((part) => part.navLabel)).toEqual(["单选题", "多选题", "判断题", "主观题", "AI 应用搭建题"]);
+  it("按单选、多选、判断、主观、AI 应用定义五个部分", () => {
+    expect(EXAM_PARTS.map((part) => part.navLabel)).toEqual(["单选题", "多选题", "判断题", "主观题", "AI 应用"]);
     expect(EXAM_PARTS[0].description).toBe("每题只有一个正确答案，请选择最符合要求的一项。");
     expect(EXAM_PARTS[1].description).toContain("选择所有符合要求的选项");
     expect(EXAM_PARTS[4].description).toContain("AI 编程或应用搭建工具");
@@ -18,7 +18,7 @@ describe("候选人按题型组织试卷", () => {
     expect(examPartForType("CODING_SUBMISSION").id).toBe("AI_BUILD");
   });
 
-  it("共享排序逻辑始终把 AI 应用搭建题放在最后", () => {
+  it("共享排序逻辑始终把 AI 应用放在最后", () => {
     const sorted = sortExamQuestions([
       { id: "coding", type: "CODING_SUBMISSION", order: 1 },
       { id: "subjective", type: "LONG_TEXT", order: 50 },
@@ -42,5 +42,29 @@ describe("候选人按题型组织试卷", () => {
     expect(source).not.toContain("typeInfo.category");
     expect(source).not.toContain("SECTIONS[question.section]");
     expect(source).toContain('aria-label="按题型分组的答题导航"');
+  });
+
+  it("候选人标题只显示连续题号和题型，不显示内部短标题或部分名称", () => {
+    expect(candidateQuestionHeading(1, "SINGLE")).toBe("第 1 题 · 单选题");
+    expect(candidateQuestionHeading(11, "MULTIPLE")).toBe("第 11 题 · 多选题");
+    expect(candidateQuestionHeading(24, "CODING_SUBMISSION")).toBe("第 24 题 · AI 应用");
+    const source = readFileSync("src/components/exam-workspace.tsx", "utf8");
+    expect(source).not.toContain("currentPart.title");
+    expect(source).not.toContain("question.title");
+    expect(source).not.toContain("isPartStart");
+  });
+
+  it("新版 AI 应用只展示所需字段，链接和附件至少完成一项", () => {
+    const codingQuestion = { ...baseQuestion, type: "CODING_SUBMISSION" };
+    const html = renderToStaticMarkup(createElement(AnswerField, { question: codingQuestion, value: {}, onChange: noop, uploads: [], onUploads: noop, examVersion: "v2" }));
+    expect(html).toContain("在线网页 / Git 仓库链接");
+    expect(html).toContain("使用的 AI 编程工具");
+    expect(html).toContain("README / 使用说明与测试方法");
+    expect(html).toContain("作品附件");
+    for (const removed of ["AI 生成了哪些部分", "自己修改了哪些部分", "遇到的错误及解决过程", "当前还存在的问题", "是否使用外部代码或组件"]) expect(html).not.toContain(removed);
+    expect(isQuestionAnswered(codingQuestion, {}, [])).toBe(false);
+    expect(isQuestionAnswered(codingQuestion, { links: "不是链接" }, [])).toBe(false);
+    expect(isQuestionAnswered(codingQuestion, { links: "https://example.com" }, [])).toBe(true);
+    expect(isQuestionAnswered(codingQuestion, {}, [{ id: "u", originalName: "work.zip", size: 10 }])).toBe(true);
   });
 });

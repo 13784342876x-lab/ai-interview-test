@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { gradingProgress, gradingStatusLabel } from "@/lib/grading";
+import { gradingProgress, gradingStatusLabel, manualGradingModules } from "@/lib/grading";
 import { compareExamQuestions } from "@/lib/question-order";
+import { objectiveMaxForVersion, projectQuestionForVersion } from "@/lib/exam-version";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await isAdmin())) return NextResponse.json({ error: "未授权" }, { status: 401 });
@@ -12,12 +13,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     include: { answers: { include: { question: true }, orderBy: { question: { order: "asc" } } }, uploads: true, grades: true },
   });
   if (!candidate) return NextResponse.json({ error: "候选人不存在" }, { status: 404 });
-  const progress = gradingProgress(candidate.grades);
-  const sortedAnswers = [...candidate.answers].sort((a, b) => compareExamQuestions(a.question, b.question));
+  const progress = gradingProgress(candidate.grades, candidate.examVersion);
+  const projectedAnswers = candidate.answers.map((answer) => ({
+    ...answer,
+    question: projectQuestionForVersion(answer.question, candidate.examVersion),
+  }));
+  const sortedAnswers = projectedAnswers.sort((a, b) => compareExamQuestions(a.question, b.question));
   return NextResponse.json({ candidate: {
     ...candidate,
     aiTools: JSON.parse(candidate.aiTools), abilityTags: progress.status === "GRADED" ? JSON.parse(candidate.abilityTags) : [],
     gradingProgress: progress,
+    gradingModules: manualGradingModules(candidate.examVersion),
+    objectiveMaxScore: objectiveMaxForVersion(candidate.examVersion),
     gradingStatus: gradingStatusLabel(progress.status),
     finalScore: progress.status === "GRADED" ? candidate.totalScore : null,
     abilityLevel: progress.status === "GRADED" ? candidate.abilityLevel : null,

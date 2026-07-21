@@ -3,6 +3,7 @@ import { candidateSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { saveAnswerSchema } from "@/lib/validation";
 import { submitCandidate } from "@/lib/exam-service";
+import { CURRENT_EXAM_VERSION, normalizeExamVersion, questionIdsForVersion } from "@/lib/exam-version";
 
 function clean(value: unknown): unknown {
   if (typeof value === "string") return value.replace(/\u0000/g, "").slice(0, 50000);
@@ -23,9 +24,19 @@ export async function PUT(request: Request) {
     await submitCandidate(candidateId);
     return NextResponse.json({ error: "考试时间已结束，系统已自动提交" }, { status: 409 });
   }
+  if (!questionIdsForVersion(candidate.examVersion).includes(parsed.data.questionId)) {
+    return NextResponse.json({ error: "题目不属于当前试卷" }, { status: 400 });
+  }
   const question = await prisma.question.findFirst({ where: { id: parsed.data.questionId, enabled: true } });
   if (!question) return NextResponse.json({ error: "题目不存在或已停用" }, { status: 404 });
-  const value = JSON.stringify(clean(parsed.data.value));
+  let cleaned = clean(parsed.data.value);
+  if (question.type === "CODING_SUBMISSION" && normalizeExamVersion(candidate.examVersion) === CURRENT_EXAM_VERSION) {
+    const source = cleaned && typeof cleaned === "object" && !Array.isArray(cleaned)
+      ? cleaned as Record<string, unknown>
+      : {};
+    cleaned = { links: source.links ?? "", tools: source.tools ?? "", readme: source.readme ?? "" };
+  }
+  const value = JSON.stringify(cleaned);
   if (value.length > 100000) return NextResponse.json({ error: "答案内容过长" }, { status: 400 });
   const answer = await prisma.answer.upsert({
     where: { candidateId_questionId: { candidateId, questionId: question.id } },
