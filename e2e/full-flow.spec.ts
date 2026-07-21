@@ -84,31 +84,66 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
   await expect(candidateRow.getByText("待人工评分", { exact: true })).toBeVisible();
   await candidateRow.getByRole("button", { name: "查看与评分" }).click();
   await expect(page.getByRole("heading", { name: "候选人答卷详情" })).toBeVisible();
-  await expect(page.getByLabel("人工评分任务")).toContainText("完成 0/4 个模块");
-  await expect(page.getByText("待人工评分", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("客观题（3 道已作答，可折叠）", { exact: true })).toBeVisible();
-  await expect(page.getByText("1. 联网核验", { exact: true })).toBeVisible();
-  await expect(page.getByText("24. 客户反馈整理器", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("人工题评分导航")).toContainText("第 21 题 · 未评分");
+  await expect(page.getByText("客观题（20 题，按题号排列）", { exact: true })).toBeVisible();
+  await expect(page.getByText("第 1 题 · 单选题", { exact: true }).last()).toBeVisible();
+  await expect(page.getByText("第 24 题 · AI 应用", { exact: true }).last()).toBeVisible();
+  await expect(page.getByText("人工评分任务", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("评语", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("风险标签", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("面试复盘记录", { exact: true })).toHaveCount(0);
+  const manualQuestionOrder = await page.locator("article[id^='question-']").filter({ has: page.locator("form") }).evaluateAll((items) => items.map((item) => item.id));
+  expect(manualQuestionOrder).toEqual(["question-21", "question-22", "question-23", "question-24"]);
+  const candidateId = await page.evaluate(async (value) => {
+    const response = await fetch(`/api/admin/candidates?search=${encodeURIComponent(value)}`);
+    const payload = await response.json();
+    return payload.candidates[0].id as string;
+  }, identifier);
+  const invalidGrade = await page.evaluate(async ({ candidateId: target }) => {
+    const response = await fetch(`/api/admin/candidates/${target}/grade`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ questionId: "office-01", breakdown: { information: 3 } }) });
+    return { status: response.status, body: await response.json() };
+  }, { candidateId });
+  expect(invalidGrade.status).toBe(400);
+  expect(invalidGrade.body.error).toContain("0—2 分之间");
 
-  const officeForm = page.locator("form").filter({ hasText: "AI 协助办公实操" });
+  const officeForm = page.locator("#grade-office-01");
   await officeForm.getByLabel("信息完整性（满分2分）").fill("2");
-  await officeForm.getByRole("button", { name: "保存评分" }).click();
-  await expect(page.getByRole("status")).toContainText("0/4");
+  const firstGradeRequest = page.waitForRequest((request) => request.url().endsWith(`/api/admin/candidates/${candidateId}/grade`) && request.method() === "PUT");
+  await officeForm.getByRole("button", { name: "保存本题评分" }).click();
+  const firstGradeBody = (await firstGradeRequest).postDataJSON();
+  expect(firstGradeBody).toEqual({ questionId: "office-01", breakdown: expect.any(Object) });
+  expect(firstGradeBody).not.toHaveProperty("comment");
+  expect(firstGradeBody).not.toHaveProperty("riskTags");
+  expect(firstGradeBody).not.toHaveProperty("reviewNotes");
+  await expect(officeForm.getByRole("status")).toHaveText("已保存");
   await expect(page.getByText(/人工评分 0\/4/)).toBeVisible();
 
   const modules = [
-    ["AI 协助办公实操", [["信息完整性（满分2分）", "2"], ["事实与待确认信息区分（满分2分）", "2"], ["输出可用性（满分2分）", "2"], ["人工修改情况（满分2分）", "2"], ["验证过程（满分2分）", "2"]]],
-    ["AI 结果核验与修正", [["发现错误数量（满分3分）", "3"], ["问题分类准确性（满分2分）", "2"], ["修正结果质量（满分3分）", "3"], ["核验和确认方法（满分2分）", "2"]]],
-    ["AI 应用（Vibe Coding 实操）", [["作品可以正常打开或运行（满分6分）", "6"], ["核心功能完成情况（满分10分）", "10"], ["异常输入和基本数据处理（满分4分）", "4"], ["页面结构与操作体验（满分4分）", "4"], ["README、使用说明和测试方法（满分4分）", "4"], ["安全性（满分2分）", "2"]]],
-    ["安全合规情景分析", [["风险识别（满分4分）", "4"], ["处置与通知（满分3分）", "3"], ["预防措施（满分3分）", "3"]]],
+    ["#grade-office-01", [["信息完整性（满分2分）", "2"], ["事实与待确认信息区分（满分2分）", "2"], ["输出可用性（满分2分）", "2"], ["人工修改情况（满分2分）", "2"], ["验证过程（满分2分）", "2"]]],
+    ["#grade-verify-01", [["发现错误数量（满分3分）", "3"], ["问题分类准确性（满分2分）", "2"], ["修正结果质量（满分3分）", "3"], ["核验和确认方法（满分2分）", "2"]]],
+    ["#grade-safety-06", [["风险识别（满分4分）", "4"], ["处置与通知（满分3分）", "3"], ["预防措施（满分3分）", "3"]]],
+    ["#grade-coding-01", [["作品可以正常打开或运行（满分6分）", "6"], ["核心功能完成情况（满分10分）", "10"], ["异常输入和基本数据处理（满分4分）", "4"], ["页面结构与操作体验（满分4分）", "4"], ["README、使用说明和测试方法（满分4分）", "4"], ["安全性（满分2分）", "2"]]],
   ] as const;
-  for (const [module, criteria] of modules) {
-    const form = page.locator("form").filter({ hasText: module });
+  for (const [selector, criteria] of modules) {
+    const form = page.locator(selector);
     for (const [label, score] of criteria) await form.getByLabel(label).fill(score);
-    await form.getByRole("button", { name: "保存评分" }).click();
-    await expect(page.getByRole("status")).toContainText("人工评分进度已更新");
+    await form.getByRole("button", { name: "保存本题评分" }).click();
+    await expect(form.getByRole("status")).toHaveText("已保存");
   }
   await expect(page.getByText(/人工评分 4\/4/)).toBeVisible();
   await expect(page.getByText(/最终总分 66/)).toBeVisible();
-  await expect(page.locator("span").filter({ hasText: /^已评分$/ }).first()).toBeVisible();
+  await expect(page.getByLabel("人工题评分导航").getByText("第 24 题 · 已评分", { exact: true })).toBeVisible();
+
+  const revisedOffice = page.locator("#grade-office-01");
+  await revisedOffice.getByLabel("信息完整性（满分2分）").fill("1");
+  await revisedOffice.getByRole("button", { name: "保存本题评分" }).click();
+  await expect(page.getByText(/最终总分 65/)).toBeVisible();
+
+  const csvResponse = await page.request.get("/api/admin/candidates?format=csv");
+  expect(csvResponse.ok()).toBeTruthy();
+  const csv = await csvResponse.text();
+  expect(csv).toContain("第21题得分（AI协助办公）");
+  expect(csv).not.toContain("评语");
+  expect(csv).not.toContain("风险标签");
+  expect(csv).not.toContain("面试复盘");
 });

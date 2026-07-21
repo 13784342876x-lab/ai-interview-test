@@ -54,6 +54,7 @@ describe("提交锁定、自动评分和管理员评分", () => {
 
   it("人工评分进度从 0/4 更新至 4/4 后才计算最终结果", async () => {
     await prisma.grade.update({ where: { candidateId_module: { candidateId, module: "OFFICE" } }, data: { score: 10, breakdown: JSON.stringify({ information: 2, distinction: 2, usability: 2, manualChanges: 2, verification: 2 }) } });
+    expect((await prisma.grade.findUniqueOrThrow({ where: { candidateId_module: { candidateId, module: "OFFICE" } } })).comment).toBe("部分评分");
     for (const [gradeModule, score, breakdown] of [
       ["VERIFICATION", 10, { errors: 3, classification: 2, revision: 3, confirmation: 2 }],
       ["CODING", 30, { runnable: 6, core: 10, edgeCases: 4, interaction: 4, documentation: 4, security: 2 }],

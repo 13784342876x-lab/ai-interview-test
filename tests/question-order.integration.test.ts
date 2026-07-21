@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { examPartForType, sortExamQuestions } from "@/lib/question-order";
 import { publicQuestions } from "@/lib/exam-service";
+import { questionIdsForVersion } from "@/lib/exam-version";
 
 describe("固定试卷题型顺序", () => {
   it("数据库排序值连续、总分为 100，AI 应用为最后一题", async () => {
@@ -66,5 +67,18 @@ describe("固定试卷题型顺序", () => {
     expect(questions.reduce((sum, question) => sum + question.score, 0)).toBe(100);
     expect(questions.at(-1)).toMatchObject({ id: "coding-01", order: 21, score: 25 });
     expect(questions.some((question) => question.id === "verify-multiple-01")).toBe(false);
+  });
+
+  it("v2 人工评分题按第 21、22、23、24 题依次对应四个稳定模块", async () => {
+    const questions = await prisma.question.findMany({
+      where: { id: { in: [...questionIdsForVersion("v2")] }, correctAnswer: null },
+      orderBy: { order: "asc" },
+    });
+    expect(questions.map((question) => [question.order, question.id, question.section, question.score])).toEqual([
+      [21, "office-01", "OFFICE", 10],
+      [22, "verify-01", "VERIFICATION", 10],
+      [23, "safety-06", "SAFETY", 10],
+      [24, "coding-01", "CODING", 30],
+    ]);
   });
 });
