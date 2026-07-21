@@ -40,6 +40,7 @@ yarn-error.log*
 /prisma/*.db
 /prisma/*.db-journal
 /uploads/
+/backups/
 /test-results/
 /playwright-report/
 /.npm-cache/

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { abilityLevel, abilityTags, scoreObjectiveAnswers } from "@/lib/scoring";
+import { gradingProgress } from "@/lib/grading";
 
 export async function publicQuestions() {
   const questions = await prisma.question.findMany({ where: { enabled: true }, orderBy: { order: "asc" } });
@@ -29,7 +30,7 @@ export async function submitCandidate(candidateId: string) {
       where: { id: candidateId },
       data: {
         submittedAt: new Date(), status: "SUBMITTED", objectiveScore: result.total,
-        totalScore: result.total, abilityLevel: abilityLevel(result.total),
+        totalScore: 0, abilityLevel: null, abilityTags: "[]",
       },
     });
   });
@@ -42,20 +43,21 @@ export async function recalculateCandidate(candidateId: string) {
   });
   if (!candidate) throw new Error("候选人不存在");
   const subjective = candidate.grades.reduce((sum, grade) => sum + grade.score, 0);
-  const total = Math.min(100, candidate.objectiveScore + subjective);
+  const progress = gradingProgress(candidate.grades);
+  const fullyGraded = progress.status === "GRADED";
+  const total = fullyGraded ? Math.min(100, candidate.objectiveScore + subjective) : 0;
   const moduleScores: Record<string, number> = { BASICS: 0, OFFICE: 0, VERIFICATION: 0, CODING: 0, SAFETY: 0 };
   for (const answer of candidate.answers) {
     if (answer.score) moduleScores[answer.question.section] += answer.score;
   }
   for (const grade of candidate.grades) moduleScores[grade.module] += grade.score;
-  const fullyGraded = ["OFFICE", "VERIFICATION", "CODING", "SAFETY"].every((m) => candidate.grades.some((g) => g.module === m));
   return prisma.candidate.update({
     where: { id: candidateId },
     data: {
       subjectiveScore: subjective,
       totalScore: total,
-      abilityLevel: abilityLevel(total),
-      abilityTags: JSON.stringify(abilityTags(moduleScores)),
+      abilityLevel: fullyGraded ? abilityLevel(total) : null,
+      abilityTags: fullyGraded ? JSON.stringify(abilityTags(moduleScores)) : "[]",
       status: fullyGraded ? "GRADED" : "SUBMITTED",
     },
   });

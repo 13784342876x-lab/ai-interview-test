@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { recalculateCandidate, submitCandidate } from "@/lib/exam-service";
+import { gradingProgress } from "@/lib/grading";
 
 const identifier = `TEST-${Date.now()}`;
 let candidateId = "";
@@ -33,11 +34,28 @@ describe("提交锁定、自动评分和管理员评分", () => {
     expect(repeated.objectiveScore).toBe(25);
   });
 
-  it("四个人工模块完成后自动计算总分、等级和状态", async () => {
-    for (const [gradeModule, score] of [["OFFICE",25],["VERIFICATION",20],["CODING",25],["SAFETY",5]] as const) {
-      await prisma.grade.create({ data: { candidateId, module: gradeModule, score, comment: "测试评分", riskTags: "[]", reviewNotes: "自动化复盘" } });
+  it("部分评分保持评分中且不生成最终总分", async () => {
+    await prisma.grade.create({ data: { candidateId, module: "OFFICE", score: 6, breakdown: JSON.stringify({ information: 6 }), comment: "部分评分", riskTags: "[]", reviewNotes: "" } });
+    const result = await recalculateCandidate(candidateId);
+    const grades = await prisma.grade.findMany({ where: { candidateId } });
+    expect(gradingProgress(grades)).toMatchObject({ completed: 0, total: 4, status: "GRADING" });
+    expect(result.totalScore).toBe(0);
+    expect(result.abilityLevel).toBeNull();
+    expect(result.status).toBe("SUBMITTED");
+  });
+
+  it("人工评分进度从 0/4 更新至 4/4 后才计算最终结果", async () => {
+    await prisma.grade.update({ where: { candidateId_module: { candidateId, module: "OFFICE" } }, data: { score: 25, breakdown: JSON.stringify({ information: 6, distinction: 6, usability: 5, manualChanges: 4, verification: 4 }) } });
+    for (const [gradeModule, score, breakdown] of [
+      ["VERIFICATION", 20, { errors: 6, classification: 4, revision: 5, confirmation: 5 }],
+      ["CODING", 25, { runnable: 5, core: 8, edgeCases: 3, interaction: 3, debugging: 4, security: 2 }],
+      ["SAFETY", 5, { risks: 2, response: 2, prevention: 1 }],
+    ] as const) {
+      await prisma.grade.create({ data: { candidateId, module: gradeModule, score, breakdown: JSON.stringify(breakdown), comment: "测试评分", riskTags: "[]", reviewNotes: "自动化复盘" } });
     }
     const result = await recalculateCandidate(candidateId);
+    const grades = await prisma.grade.findMany({ where: { candidateId } });
+    expect(gradingProgress(grades)).toMatchObject({ completed: 4, total: 4, status: "GRADED" });
     expect(result.subjectiveScore).toBe(75);
     expect(result.totalScore).toBe(100);
     expect(result.abilityLevel).toBe("熟练使用");

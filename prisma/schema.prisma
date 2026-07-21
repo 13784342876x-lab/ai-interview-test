@@ -117,6 +117,7 @@ model Grade {
   candidateId String
   module      GradeModule
   score       Float
+  breakdown   String      @default("{}")
   comment     String      @default("")
   riskTags    String      @default("[]")
   reviewNotes String      @default("")

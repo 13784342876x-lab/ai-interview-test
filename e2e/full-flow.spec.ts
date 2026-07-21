@@ -1,7 +1,14 @@
 import { test, expect } from "@playwright/test";
 
-test("候选人完整提交后，管理员查看并评分，系统计算总分", async ({ page }) => {
+test("候选人完整提交后，管理员查看并评分，系统计算总分", async ({ page, request }) => {
   const identifier = `E2E-${Date.now()}`;
+  const unfinishedIdentifier = `OPEN-${Date.now()}`;
+  const unfinished = await request.post("/api/exam/start", { data: {
+    name: "未提交候选人", position: "产品运营", identifier: unfinishedIdentifier,
+    examCode: "AI2026", aiTools: ["Codex"], aiExperience: "半年以内",
+    usedCodingAI: false, declaration: true,
+  } });
+  expect(unfinished.ok()).toBeTruthy();
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "面试者 AI 使用能力测试" })).toBeVisible();
   await page.getByLabel("姓名 *").fill("端到端候选人");
@@ -15,16 +22,26 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
 
   await expect(page).toHaveURL(/\/exam/);
   await expect(page.getByText("剩余", { exact: false })).toBeVisible();
+  await expect(page.getByText("多选题", { exact: true })).toBeVisible();
+  await expect(page.getByText("本题有多个正确答案，请选择所有符合条件的选项。", { exact: true })).toBeVisible();
   await page.getByText("整理会议纪要", { exact: true }).click();
   await page.getByText("生成邮件初稿", { exact: true }).click();
   await page.getByText("归纳公开资料", { exact: true }).click();
   await expect(page.getByText(/已保存 \d{2}:\d{2}/)).toBeVisible();
 
+  await page.getByRole("button", { name: "第3题" }).click();
+  await expect(page.getByText("单选题", { exact: true })).toBeVisible();
+  await expect(page.getByText("本题只有一个正确答案。", { exact: true })).toBeVisible();
+
   await page.getByRole("button", { name: "第13题" }).click();
+  await expect(page.getByText("主观题", { exact: true })).toBeVisible();
+  await expect(page.getByText("本题提交后由面试官人工评分。", { exact: true })).toBeVisible();
   await page.getByPlaceholder(/请按题目要求完整作答/).fill("会议纪要：客户使用频率下降；新员工不会操作。需求：希望下周三下午培训。待确认：人数、培训时间、故障原因、修复时间。邮件：您好，我们将先准备材料，并与您确认人数和确切时间。AI 用于整理初稿；我人工删除了未经确认的承诺，并逐条核对原文。第一次结果擅自补充了人数。");
   await page.getByRole("button", { name: "第14题" }).click();
   await page.getByPlaceholder(/请按题目要求完整作答/).fill("不可靠信息：已确认培训、30人、网络原因、本周五修复。前两项属于过度推断，原因是事实错误，修复时间是未经确认的承诺。对外版本应改为客户希望下周三下午培训，人数待确认；技术团队仍在定位问题，修复时间待评估。向客户确认时间和人数，向技术团队确认原因和排期。以后逐条对照来源并标记待确认项。");
   await page.getByRole("button", { name: "第15题" }).click();
+  await expect(page.getByText("文件提交题", { exact: true })).toBeVisible();
+  await expect(page.getByText(/附件支持 ZIP、HTML、PDF、PNG、JPG，单个文件最大 20MB/)).toBeVisible();
   await page.getByPlaceholder("https://…（没有可留空）").fill("https://example.invalid/demo");
   await page.locator("textarea").first().fill("Codex");
   await page.getByRole("button", { name: "第21题" }).click();
@@ -32,24 +49,50 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
 
   await page.getByRole("button", { name: "提交试卷" }).click();
   await expect(page.getByRole("heading", { name: "确认提交试卷" })).toBeVisible();
+  const submitResponse = page.waitForResponse((response) => response.url().endsWith("/api/exam/submit") && response.request().method() === "POST", { timeout: 30_000 });
   await page.getByRole("button", { name: "确认提交" }).click();
-  await expect(page.getByRole("heading", { name: "考试已提交" })).toBeVisible();
+  expect((await submitResponse).ok()).toBeTruthy();
+  await expect(page.getByRole("heading", { name: "考试已提交" })).toBeVisible({ timeout: 15_000 });
 
   await page.goto("/admin");
   await page.getByLabel("管理员密码").fill("E2E-Admin-Password!");
   await page.getByRole("button", { name: "登录后台" }).click();
   await expect(page.getByRole("heading", { name: "数据看板" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /未提交\/异常记录（1）/ })).toBeVisible();
+  await expect(page.getByText("未完成", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "候选人" }).click();
+  await page.getByPlaceholder("搜索姓名/编号").fill(unfinishedIdentifier);
+  await expect(page.getByText("暂无匹配记录", { exact: true })).toBeVisible();
   await page.getByPlaceholder("搜索姓名/编号").fill(identifier);
-  await expect(page.getByText(identifier, { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "查看答卷" }).click();
+  const candidateRow = page.getByRole("row").filter({ hasText: identifier });
+  await expect(candidateRow.getByText(identifier, { exact: true })).toBeVisible();
+  await expect(candidateRow.getByText("0/4", { exact: true })).toBeVisible();
+  await expect(candidateRow.getByText("待评分", { exact: true })).toBeVisible();
+  await expect(candidateRow.getByText("待人工评分", { exact: true })).toBeVisible();
+  await candidateRow.getByRole("button", { name: "查看与评分" }).click();
   await expect(page.getByRole("heading", { name: "候选人答卷详情" })).toBeVisible();
+  await expect(page.getByLabel("人工评分任务")).toContainText("完成 0/4 个模块");
+  await expect(page.getByText("待人工评分", { exact: true }).first()).toBeVisible();
 
-  for (const [module, score] of [["办公实操","25"],["结果核验","20"],["Vibe Coding","25"],["安全合规","5"]]) {
-    const form = page.locator("form").filter({ hasText: module }).last();
-    await form.getByRole("spinbutton").fill(score);
-    await form.getByRole("button", { name: "保存本模块评分" }).click();
-    await expect(page.getByText("评分已保存，总分已更新")).toBeVisible();
+  const officeForm = page.locator("form").filter({ hasText: "AI 协助办公实操" });
+  await officeForm.getByLabel("信息完整性（满分6分）").fill("6");
+  await officeForm.getByRole("button", { name: "保存评分" }).click();
+  await expect(page.getByRole("status")).toContainText("0/4");
+  await expect(page.getByText(/人工评分 0\/4/)).toBeVisible();
+
+  const modules = [
+    ["AI 协助办公实操", [["信息完整性（满分6分）", "6"], ["事实与待确认信息区分（满分6分）", "6"], ["输出可用性（满分5分）", "5"], ["人工修改情况（满分4分）", "4"], ["验证过程（满分4分）", "4"]]],
+    ["AI 结果核验与修正", [["发现错误数量（满分6分）", "6"], ["问题分类准确性（满分4分）", "4"], ["修正结果质量（满分5分）", "5"], ["核验和确认方法（满分5分）", "5"]]],
+    ["Vibe Coding 实操", [["页面可以运行（满分5分）", "5"], ["核心功能完成（满分8分）", "8"], ["异常输入处理（满分3分）", "3"], ["页面和交互（满分3分）", "3"], ["调试及验证说明（满分4分）", "4"], ["安全性（满分2分）", "2"]]],
+    ["安全合规情景题", [["风险识别（满分2分）", "2"], ["处置与通知（满分2分）", "2"], ["预防措施（满分1分）", "1"]]],
+  ] as const;
+  for (const [module, criteria] of modules) {
+    const form = page.locator("form").filter({ hasText: module });
+    for (const [label, score] of criteria) await form.getByLabel(label).fill(score);
+    await form.getByRole("button", { name: "保存评分" }).click();
+    await expect(page.getByRole("status")).toContainText("人工评分进度已更新");
   }
-  await expect(page.getByText(/总分 76/)).toBeVisible();
+  await expect(page.getByText(/人工评分 4\/4/)).toBeVisible();
+  await expect(page.getByText(/最终总分 76/)).toBeVisible();
+  await expect(page.locator("span").filter({ hasText: /^已评分$/ }).first()).toBeVisible();
 });

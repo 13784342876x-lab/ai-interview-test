@@ -1,30 +1,52 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { gradingDashboardSummary, gradingProgress, gradingStatusLabel } from "@/lib/grading";
 
 export async function GET() {
   if (!(await isAdmin())) return NextResponse.json({ error: "未授权" }, { status: 401 });
-  const candidates = await prisma.candidate.findMany({ include: { answers: { include: { question: true } }, grades: true }, orderBy: { submittedAt: "desc" } });
-  const submitted = candidates.filter((c) => c.submittedAt);
-  const totals = submitted.map((c) => c.totalScore);
-  const avg = (values: number[]) => values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length * 10) / 10 : 0;
+  const candidates = await prisma.candidate.findMany({
+    include: { answers: { include: { question: true } }, grades: true },
+    orderBy: { submittedAt: "desc" },
+  });
+  const summary = gradingDashboardSummary(candidates);
+  const gradedCandidates = candidates.filter((candidate) => candidate.submittedAt && gradingProgress(candidate.grades).status === "GRADED");
+  const average = (values: number[]) => values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length * 10) / 10 : 0;
   const moduleScores = { BASICS: [] as number[], OFFICE: [] as number[], VERIFICATION: [] as number[], CODING: [] as number[], SAFETY: [] as number[] };
-  for (const c of submitted) {
+
+  for (const candidate of gradedCandidates) {
     const scores: Record<string, number> = { BASICS: 0, OFFICE: 0, VERIFICATION: 0, CODING: 0, SAFETY: 0 };
-    c.answers.forEach((a) => { scores[a.question.section] += a.score || 0; });
-    c.grades.forEach((g) => { scores[g.module] += g.score; });
+    candidate.answers.forEach((answer) => { scores[answer.question.section] += answer.score || 0; });
+    candidate.grades.forEach((grade) => { scores[grade.module] += grade.score; });
     Object.keys(moduleScores).forEach((key) => moduleScores[key as keyof typeof moduleScores].push(scores[key]));
   }
+
+  const totals = gradedCandidates.map((candidate) => candidate.totalScore);
   const distribution = [
-    { label: "85—100", count: totals.filter((s) => s >= 85).length },
-    { label: "70—84", count: totals.filter((s) => s >= 70 && s < 85).length },
-    { label: "60—69", count: totals.filter((s) => s >= 60 && s < 70).length },
-    { label: "60 以下", count: totals.filter((s) => s < 60).length },
+    { label: "85—100", count: totals.filter((score) => score >= 85).length },
+    { label: "70—84", count: totals.filter((score) => score >= 70 && score < 85).length },
+    { label: "60—69", count: totals.filter((score) => score >= 60 && score < 70).length },
+    { label: "60 以下", count: totals.filter((score) => score < 60).length },
   ];
+
+  const recent = candidates.filter((candidate) => candidate.submittedAt).slice(0, 8).map((candidate) => {
+    const progress = gradingProgress(candidate.grades);
+    return {
+      id: candidate.id,
+      name: candidate.name,
+      position: candidate.position,
+      submittedAt: candidate.submittedAt,
+      manualProgress: `${progress.completed}/${progress.total}`,
+      gradingStatus: progress.status,
+      gradingStatusLabel: gradingStatusLabel(progress.status),
+      finalScore: progress.status === "GRADED" ? candidate.totalScore : null,
+    };
+  });
+
   return NextResponse.json({
-    summary: { total: candidates.length, submitted: submitted.length, incomplete: candidates.length - submitted.length, average: avg(totals), highest: totals.length ? Math.max(...totals) : 0, lowest: totals.length ? Math.min(...totals) : 0 },
-    moduleAverages: Object.fromEntries(Object.entries(moduleScores).map(([k, v]) => [k, avg(v)])),
+    summary,
+    moduleAverages: Object.fromEntries(Object.entries(moduleScores).map(([key, values]) => [key, average(values)])),
     distribution,
-    recent: submitted.slice(0, 8).map((c) => ({ id: c.id, name: c.name, position: c.position, submittedAt: c.submittedAt, totalScore: c.totalScore, status: c.status })),
+    recent,
   });
 }
