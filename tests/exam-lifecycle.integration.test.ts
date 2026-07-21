@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import {
   finalizeExpiredExams,
   hasMeaningfulAnswer,
+  inspectExistingCandidateExam,
   startOrResumeCandidate,
   timingPayload,
 } from "@/lib/exam-service";
@@ -33,6 +34,14 @@ async function createExpired(identifier: string, expiresAt: Date) {
 }
 
 describe("连续考试、超时结算和无效启动记录", () => {
+  it("开考前只读预检不会创建答卷或生成截止时间", async () => {
+    const identifier = `PREFLIGHT-${run}`;
+    const before = await prisma.candidate.count({ where: { examCode: "AI2026", identifier } });
+    const result = await inspectExistingCandidateExam("AI2026", identifier, new Date("2026-07-21T01:00:00.000Z"));
+    expect(result).toEqual({ state: "NEW" });
+    expect(await prisma.candidate.count({ where: { examCode: "AI2026", identifier } })).toBe(before);
+  });
+
   it("只把真实选择、非空文字、有效链接、说明或附件视为有效作答", () => {
     expect(hasMeaningfulAnswer("SINGLE", "\"A\"")).toBe(true);
     expect(hasMeaningfulAnswer("MULTIPLE", "[]")).toBe(false);
@@ -53,6 +62,13 @@ describe("连续考试、超时结算和无效启动记录", () => {
     await prisma.answer.create({ data: { candidateId: first.candidate.id, questionId: "basic-01", value: JSON.stringify("整理会议纪要") } });
 
     const resumedAt = new Date(startedAt.getTime() + 20 * 60_000);
+    const inspected = await inspectExistingCandidateExam(startInput.examCode, startInput.identifier, resumedAt);
+    expect(inspected.state).toBe("RESUME");
+    expect(inspected).toMatchObject({
+      startedAt: first.candidate.startedAt.toISOString(),
+      deadlineAt: first.candidate.expiresAt.toISOString(),
+      remainingSeconds: 40 * 60,
+    });
     const resumed = await startOrResumeCandidate(startInput, resumedAt);
     expect(resumed.state).toBe("RESUMED");
     expect(resumed.candidate.id).toBe(first.candidate.id);
@@ -60,6 +76,16 @@ describe("连续考试、超时结算和无效启动记录", () => {
     expect(await prisma.candidate.count({ where: { examCode: startInput.examCode, identifier: startInput.identifier } })).toBe(1);
     expect(await prisma.answer.findUnique({ where: { candidateId_questionId: { candidateId: first.candidate.id, questionId: "basic-01" } } })).not.toBeNull();
     expect(timingPayload(resumed.candidate.expiresAt, resumedAt).remainingSeconds).toBe(40 * 60);
+
+    await prisma.candidate.update({
+      where: { id: first.candidate.id },
+      data: { status: "SUBMITTED", submissionMode: "MANUAL", submittedAt: resumedAt },
+    });
+    const submitted = await inspectExistingCandidateExam(startInput.examCode, startInput.identifier, resumedAt);
+    expect(submitted).toEqual({ state: "SUBMITTED", submissionMode: "MANUAL" });
+    const rejectedRestart = await startOrResumeCandidate(startInput, new Date(resumedAt.getTime() + 1_000));
+    expect(rejectedRestart.state).toBe("SUBMITTED");
+    expect(rejectedRestart.created).toBe(false);
   });
 
   it("有部分答案的过期考试自动评分并以 TIMEOUT 锁定", async () => {

@@ -9,10 +9,20 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
     usedCodingAI: false, declaration: true, continuousConfirmed: true,
   } });
   expect(unfinished.ok()).toBeTruthy();
+  let startRequestCount = 0;
+  await page.route("**/api/exam/start", async (route) => {
+    startRequestCount += 1;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await route.continue();
+  });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "面试者 AI 使用能力测试" })).toBeVisible();
   await expect(page.getByText("60 分钟", { exact: true })).toBeVisible();
   await expect(page.getByText("24 题", { exact: true })).toBeVisible();
+  await expect(page.getByText(/考试开始后计时不可暂停。关闭页面/)).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /考试开始后计时不可暂停/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "开始考试" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByLabel("姓名 *").fill("端到端候选人");
   await page.getByLabel("应聘岗位 *").fill("产品运营");
   await page.getByLabel("手机号后四位 / 候选人编号 *").fill(identifier);
@@ -20,16 +30,62 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
   await page.getByLabel("AI 使用时长 *").selectOption({ label: "1—2 年" });
   await page.getByText("Codex", { exact: true }).click();
   await page.getByText(/我确认本次考试不会/).click();
-  await page.getByRole("checkbox", { name: /考试开始后计时不可暂停/ }).check();
   await page.getByRole("button", { name: "开始考试" }).click();
+  await expect(page.getByRole("heading", { name: "考试开始确认" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toContainText("考试时长为 60 分钟");
+  await expect(page.getByRole("dialog")).toContainText("考试期间不可暂停");
+  expect(startRequestCount).toBe(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(startRequestCount).toBe(0);
+  await page.getByRole("button", { name: "开始考试" }).click();
+  await page.getByRole("button", { name: "返回检查" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(startRequestCount).toBe(0);
+  await page.getByRole("button", { name: "开始考试" }).click();
+  const confirmStart = page.getByRole("button", { name: "确认开始考试" });
+  await confirmStart.click();
+  await expect(page.getByRole("button", { name: "正在进入考试……" })).toBeDisabled();
 
   await expect(page).toHaveURL(/\/exam/);
+  expect(startRequestCount).toBe(1);
   await expect(page.getByText("剩余", { exact: false })).toBeVisible();
   await expect(page.getByRole("heading", { name: "第 1 题 · 单选题" })).toBeVisible();
   await expect(page.getByText("第一部分", { exact: false })).toHaveCount(0);
   await expect(page.getByText("联网核验", { exact: true })).toHaveCount(0);
   await expect(page.locator('input[type="radio"]')).toHaveCount(4);
   await page.getByText("今天发布的行业政策", { exact: true }).click();
+  await expect(page.getByText(/已保存 \d{2}:\d{2}/)).toBeVisible();
+  const originalSession = await page.evaluate(async () => {
+    const response = await fetch("/api/exam/session");
+    return response.json();
+  });
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.goto("/");
+  await page.getByLabel("姓名 *").fill("端到端候选人");
+  await page.getByLabel("应聘岗位 *").fill("产品运营");
+  await page.getByLabel("手机号后四位 / 候选人编号 *").fill(identifier);
+  await page.getByLabel("考试码 *").fill("AI2026");
+  await page.getByLabel("AI 使用时长 *").selectOption({ label: "1—2 年" });
+  await page.getByText("Codex", { exact: true }).click();
+  await page.getByText(/我确认本次考试不会/).click();
+  await page.getByRole("button", { name: "开始考试" }).click();
+  await expect(page.getByRole("heading", { name: "继续上次考试" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toContainText("考试计时没有暂停");
+  expect(startRequestCount).toBe(1);
+  await page.getByRole("button", { name: "继续考试" }).click();
+  await expect(page).toHaveURL(/\/exam/);
+  expect(startRequestCount).toBe(2);
+  const resumedSession = await page.evaluate(async () => {
+    const response = await fetch("/api/exam/session");
+    return response.json();
+  });
+  expect(resumedSession.candidate.startedAt).toBe(originalSession.candidate.startedAt);
+  expect(resumedSession.timing.deadlineAt).toBe(originalSession.timing.deadlineAt);
+  expect(resumedSession.candidate.answers).toEqual(expect.arrayContaining([
+    expect.objectContaining({ questionId: "basic-03", value: "今天发布的行业政策" }),
+  ]));
 
   await page.getByRole("button", { name: "第11题" }).click();
   await expect(page.getByRole("heading", { name: "第 11 题 · 多选题" })).toBeVisible();

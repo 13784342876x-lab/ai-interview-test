@@ -37,6 +37,35 @@ export type StartExamInput = {
   continuousConfirmed: true;
 };
 
+export async function inspectExistingCandidateExam(examCode: string, identifier: string, now = new Date()) {
+  await finalizeExpiredExams(now);
+  const candidate = await prisma.candidate.findUnique({
+    where: { examCode_identifier: { examCode, identifier } },
+    select: {
+      id: true,
+      status: true,
+      submittedAt: true,
+      submissionMode: true,
+      startedAt: true,
+      expiresAt: true,
+      invalidatedAt: true,
+    },
+  });
+
+  if (!candidate) return { state: "NEW" as const };
+  if (candidate.submittedAt) {
+    return { state: "SUBMITTED" as const, submissionMode: candidate.submissionMode };
+  }
+  if (candidate.status === "ABANDONED" || candidate.invalidatedAt || candidate.expiresAt <= now) {
+    return { state: "EXPIRED_EMPTY" as const };
+  }
+  return {
+    state: "RESUME" as const,
+    startedAt: candidate.startedAt.toISOString(),
+    ...timingPayload(candidate.expiresAt, now),
+  };
+}
+
 export function isValidSubmissionLink(value: unknown) {
   if (typeof value !== "string") return false;
   try {

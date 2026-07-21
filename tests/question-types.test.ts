@@ -51,6 +51,22 @@ describe("候选人按题型组织试卷", () => {
     expect(source).toContain("if (!candidate || candidate.submittedAt) return");
   });
 
+  it("开考前使用二次确认弹窗，取消时不会调用开考接口", () => {
+    const source = readFileSync("src/components/candidate-start.tsx", "utf8");
+    expect(source).not.toContain("setContinuousConfirmed");
+    expect(source).not.toContain("请先确认考试计时不可暂停");
+    expect(source).toContain('fetch("/api/exam/preflight"');
+    expect(source).toContain('fetch("/api/exam/start"');
+    expect(source.indexOf('fetch("/api/exam/preflight"')).toBeLessThan(source.indexOf('fetch("/api/exam/start"'));
+    expect(source).toContain("考试开始确认");
+    expect(source).toContain("继续上次考试");
+    expect(source).toContain("返回检查");
+    expect(source).toContain("确认开始考试");
+    expect(source).toContain("正在进入考试……");
+    expect(source).toContain('role="dialog"');
+    expect(source).toContain('aria-modal="true"');
+  });
+
   it("候选人标题只显示连续题号和题型，不显示内部短标题或部分名称", () => {
     expect(candidateQuestionHeading(1, "SINGLE")).toBe("第 1 题 · 单选题");
     expect(candidateQuestionHeading(11, "MULTIPLE")).toBe("第 11 题 · 多选题");
