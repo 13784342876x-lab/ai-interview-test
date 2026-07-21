@@ -8,6 +8,7 @@ export const startExamSchema = z.object({
   aiExperience: z.string().trim().min(1).max(30),
   usedCodingAI: z.boolean(),
   declaration: z.literal(true),
+  continuousConfirmed: z.literal(true),
   examCode: z.string().trim().min(4).max(30),
 });
 

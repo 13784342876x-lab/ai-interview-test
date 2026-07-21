@@ -1,28 +1,36 @@
 import { NextResponse } from "next/server";
 import { candidateSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { publicQuestions, submitCandidate } from "@/lib/exam-service";
+import { finalizeExpiredExams, publicQuestions, timingPayload } from "@/lib/exam-service";
 
 export async function GET() {
   const id = await candidateSession();
   if (!id) return NextResponse.json({ error: "未找到有效考试会话" }, { status: 401 });
+  const now = new Date();
+  await finalizeExpiredExams(now);
   let candidate = await prisma.candidate.findUnique({ where: { id }, include: { answers: true, uploads: true } });
   if (!candidate) return NextResponse.json({ error: "答卷不存在" }, { status: 404 });
-  if (!candidate.submittedAt && candidate.expiresAt.getTime() <= Date.now()) {
-    await submitCandidate(id);
-    candidate = await prisma.candidate.findUnique({ where: { id }, include: { answers: true, uploads: true } });
+  if (candidate.status === "ABANDONED" || candidate.invalidatedAt) {
+    return NextResponse.json({ error: "考试已结束，且未检测到有效作答" }, { status: 410 });
   }
-  const questions = await publicQuestions(candidate!.examVersion);
+  if (!candidate.submittedAt) {
+    candidate = await prisma.candidate.update({
+      where: { id }, data: { lastActiveAt: now }, include: { answers: true, uploads: true },
+    });
+  }
+  const questions = await publicQuestions(candidate.examVersion);
   return NextResponse.json({
     candidate: {
-      name: candidate!.name,
-      examVersion: candidate!.examVersion,
-      expiresAt: candidate!.expiresAt,
-      submittedAt: candidate!.submittedAt,
-      status: candidate!.status,
-      answers: candidate!.answers.map((a) => ({ questionId: a.questionId, value: JSON.parse(a.value) })),
-      uploads: candidate!.uploads.map((upload) => ({ id: upload.id, originalName: upload.originalName, size: upload.size })),
+      name: candidate.name,
+      examVersion: candidate.examVersion,
+      startedAt: candidate.startedAt,
+      submittedAt: candidate.submittedAt,
+      submissionMode: candidate.submissionMode,
+      status: candidate.status,
+      answers: candidate.answers.map((answer) => ({ questionId: answer.questionId, value: JSON.parse(answer.value) })),
+      uploads: candidate.uploads.map((upload) => ({ id: upload.id, originalName: upload.originalName, size: upload.size })),
     },
+    timing: timingPayload(candidate.expiresAt, now),
     questions,
   });
 }

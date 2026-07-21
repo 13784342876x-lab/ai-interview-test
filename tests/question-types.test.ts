@@ -44,6 +44,13 @@ describe("候选人按题型组织试卷", () => {
     expect(source).toContain('aria-label="按题型分组的答题导航"');
   });
 
+  it("考试进行中注册原生离开提醒，提交后由 effect 清理", () => {
+    const source = readFileSync("src/components/exam-workspace.tsx", "utf8");
+    expect(source).toContain('window.addEventListener("beforeunload", warnBeforeLeaving)');
+    expect(source).toContain('window.removeEventListener("beforeunload", warnBeforeLeaving)');
+    expect(source).toContain("if (!candidate || candidate.submittedAt) return");
+  });
+
   it("候选人标题只显示连续题号和题型，不显示内部短标题或部分名称", () => {
     expect(candidateQuestionHeading(1, "SINGLE")).toBe("第 1 题 · 单选题");
     expect(candidateQuestionHeading(11, "MULTIPLE")).toBe("第 11 题 · 多选题");

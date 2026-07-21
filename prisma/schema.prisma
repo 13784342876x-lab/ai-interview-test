@@ -28,6 +28,12 @@ enum AttemptStatus {
   IN_PROGRESS
   SUBMITTED
   GRADED
+  ABANDONED
+}
+
+enum SubmissionMode {
+  MANUAL
+  TIMEOUT
 }
 
 enum GradeModule {
@@ -58,31 +64,36 @@ model Question {
 }
 
 model Candidate {
-  id               String        @id @default(cuid())
-  name             String
-  position         String
-  identifier       String
-  aiTools          String
-  aiExperience     String
-  usedCodingAI     Boolean
-  declaration      Boolean
-  examCode         String
-  examVersion      String        @default("v1")
-  startedAt        DateTime      @default(now())
-  expiresAt        DateTime
-  submittedAt      DateTime?
-  status           AttemptStatus @default(IN_PROGRESS)
-  objectiveScore   Float         @default(0)
-  subjectiveScore  Float         @default(0)
-  totalScore       Float         @default(0)
-  abilityLevel     String?
-  abilityTags      String        @default("[]")
-  answers           Answer[]
-  uploads           Upload[]
-  grades            Grade[]
+  id                  String          @id @default(cuid())
+  name                String
+  position            String
+  identifier          String
+  aiTools             String
+  aiExperience        String
+  usedCodingAI        Boolean
+  declaration         Boolean
+  continuousConfirmed Boolean         @default(false)
+  examCode            String
+  examVersion         String          @default("v1")
+  startedAt           DateTime        @default(now())
+  expiresAt           DateTime
+  submittedAt         DateTime?
+  submissionMode      SubmissionMode?
+  lastActiveAt        DateTime?
+  invalidatedAt       DateTime?
+  status              AttemptStatus   @default(IN_PROGRESS)
+  objectiveScore      Float           @default(0)
+  subjectiveScore     Float           @default(0)
+  totalScore          Float           @default(0)
+  abilityLevel        String?
+  abilityTags         String          @default("[]")
+  answers             Answer[]
+  uploads             Upload[]
+  grades              Grade[]
 
   @@unique([examCode, identifier])
   @@index([status, submittedAt])
+  @@index([status, expiresAt])
   @@index([position])
 }
 

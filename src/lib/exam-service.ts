@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
+import { Prisma, SubmissionMode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { abilityLevel, abilityTags, scoreObjectiveAnswers } from "@/lib/scoring";
 import { gradingProgress } from "@/lib/grading";
 import { sortExamQuestions } from "@/lib/question-order";
+import { EXAM_DURATION_MINUTES } from "@/lib/constants";
 import {
   CURRENT_EXAM_VERSION,
   normalizeExamVersion,
@@ -9,7 +12,30 @@ import {
   questionIdsForVersion,
 } from "@/lib/exam-version";
 
+const ABANDON_GRACE_MS = 24 * 60 * 60 * 1000;
+
+const candidateWorkArgs = Prisma.validator<Prisma.CandidateDefaultArgs>()({
+  include: {
+    answers: { include: { question: { select: { type: true } } } },
+    uploads: { select: { id: true } },
+    grades: { select: { id: true } },
+  },
+});
+type CandidateWithWork = Prisma.CandidateGetPayload<typeof candidateWorkArgs>;
+
 export class ExamSubmissionError extends Error {}
+export class EmptyExpiredExamError extends Error {}
+
+export type StartExamInput = {
+  name: string;
+  position: string;
+  identifier: string;
+  aiTools: string[];
+  aiExperience: string;
+  usedCodingAI: boolean;
+  examCode: string;
+  continuousConfirmed: true;
+};
 
 export function isValidSubmissionLink(value: unknown) {
   if (typeof value !== "string") return false;
@@ -19,6 +45,48 @@ export function isValidSubmissionLink(value: unknown) {
   } catch {
     return false;
   }
+}
+
+function parsedAnswer(value: unknown) {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
+function nonBlank(value: unknown) {
+  return typeof value === "string" ? value.trim().length > 0 : value !== null && value !== undefined;
+}
+
+export function hasMeaningfulAnswer(questionType: string, storedValue: unknown) {
+  const value = parsedAnswer(storedValue);
+  if (["SINGLE", "SCENARIO_CHOICE", "TRUE_FALSE"].includes(questionType)) return nonBlank(value);
+  if (questionType === "MULTIPLE") return Array.isArray(value) && value.some(nonBlank);
+  if (questionType === "LONG_TEXT") return typeof value === "string" && value.trim().length > 0;
+  if (questionType === "CODING_SUBMISSION") {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const source = value as Record<string, unknown>;
+    if (isValidSubmissionLink(source.links)) return true;
+    return ["tools", "readme", "generated", "modified", "errors", "tests", "issues", "external"]
+      .some((key) => typeof source[key] === "string" && source[key].trim().length > 0);
+  }
+  return false;
+}
+
+export function hasMeaningfulCandidateWork(candidate: Pick<CandidateWithWork, "answers" | "uploads">) {
+  return candidate.uploads.length > 0 || candidate.answers.some((answer) =>
+    hasMeaningfulAnswer(answer.question.type, answer.value),
+  );
+}
+
+export function timingPayload(expiresAt: Date, now = new Date()) {
+  return {
+    serverNow: now.toISOString(),
+    deadlineAt: expiresAt.toISOString(),
+    remainingSeconds: Math.max(0, Math.ceil((expiresAt.getTime() - now.getTime()) / 1000)),
+  };
 }
 
 export async function publicQuestions(examVersion?: string | null) {
@@ -34,49 +102,144 @@ export async function publicQuestions(examVersion?: string | null) {
   }));
 }
 
-export async function submitCandidate(candidateId: string) {
+async function finalizeSubmission(
+  tx: Prisma.TransactionClient,
+  candidate: CandidateWithWork,
+  mode: SubmissionMode,
+  now: Date,
+) {
+  const version = normalizeExamVersion(candidate.examVersion);
+  if (mode === "MANUAL" && version === CURRENT_EXAM_VERSION) {
+    const codingAnswer = candidate.answers.find((answer) => answer.questionId === "coding-01");
+    const codingValue = parsedAnswer(codingAnswer?.value);
+    const link = codingValue && typeof codingValue === "object" && !Array.isArray(codingValue)
+      ? (codingValue as Record<string, unknown>).links
+      : "";
+    if (!isValidSubmissionLink(link) && candidate.uploads.length === 0) {
+      throw new ExamSubmissionError("AI 应用题须至少提交在线网页 / Git 仓库链接或一份作品附件");
+    }
+  }
+
+  const objectiveQuestionsRaw = await tx.question.findMany({
+    where: {
+      enabled: true,
+      id: { in: [...questionIdsForVersion(version)] },
+      correctAnswer: { not: null },
+    },
+    select: { id: true, order: true, score: true, correctAnswer: true },
+  });
+  const objectiveQuestions = objectiveQuestionsRaw.map((question) => projectQuestionForVersion(question, version));
+  const result = scoreObjectiveAnswers(objectiveQuestions, candidate.answers);
+  for (const [questionId, score] of result.scores) {
+    await tx.answer.updateMany({ where: { candidateId: candidate.id, questionId }, data: { score } });
+  }
+  return tx.candidate.update({
+    where: { id: candidate.id },
+    data: {
+      submittedAt: mode === "TIMEOUT" ? candidate.expiresAt : now,
+      submissionMode: mode,
+      status: "SUBMITTED",
+      objectiveScore: result.total,
+      totalScore: 0,
+      abilityLevel: null,
+      abilityTags: "[]",
+      lastActiveAt: now,
+    },
+  });
+}
+
+async function processExpiredCandidate(candidateId: string, now: Date) {
   return prisma.$transaction(async (tx) => {
-    const candidate = await tx.candidate.findUnique({
-      where: { id: candidateId },
-      include: { answers: true, uploads: { select: { id: true } } },
+    const candidate = await tx.candidate.findUnique({ where: { id: candidateId }, ...candidateWorkArgs });
+    if (!candidate || !candidate.continuousConfirmed || candidate.submittedAt || candidate.status !== "IN_PROGRESS" || candidate.expiresAt > now) {
+      return "UNCHANGED" as const;
+    }
+    if (hasMeaningfulCandidateWork(candidate)) {
+      await finalizeSubmission(tx, candidate, "TIMEOUT", now);
+      return "SUBMITTED" as const;
+    }
+    const beyondGrace = now.getTime() >= candidate.expiresAt.getTime() + ABANDON_GRACE_MS;
+    const canAbandon = candidate.uploads.length === 0 && candidate.grades.length === 0;
+    await tx.candidate.update({
+      where: { id: candidate.id },
+      data: {
+        invalidatedAt: candidate.invalidatedAt ?? now,
+        ...(beyondGrace && canAbandon ? { status: "ABANDONED" } : {}),
+      },
     });
+    return beyondGrace && canAbandon ? "ABANDONED" as const : "INVALIDATED" as const;
+  });
+}
+
+export async function finalizeExpiredExams(now = new Date()) {
+  const expired = await prisma.candidate.findMany({
+    where: { continuousConfirmed: true, status: "IN_PROGRESS", submittedAt: null, expiresAt: { lte: now } },
+    select: { id: true },
+  });
+  const summary = { submitted: 0, invalidated: 0, abandoned: 0 };
+  for (const candidate of expired) {
+    const outcome = await processExpiredCandidate(candidate.id, now);
+    if (outcome === "SUBMITTED") summary.submitted += 1;
+    else if (outcome === "ABANDONED") summary.abandoned += 1;
+    else if (outcome === "INVALIDATED") summary.invalidated += 1;
+  }
+  return summary;
+}
+
+export async function submitCandidate(candidateId: string, requestedMode: SubmissionMode = "MANUAL", now = new Date()) {
+  return prisma.$transaction(async (tx) => {
+    const candidate = await tx.candidate.findUnique({ where: { id: candidateId }, ...candidateWorkArgs });
     if (!candidate) throw new Error("答卷不存在");
     if (candidate.submittedAt) return candidate;
-
-    const version = normalizeExamVersion(candidate.examVersion);
-    if (version === CURRENT_EXAM_VERSION && candidate.expiresAt.getTime() > Date.now()) {
-      const codingAnswer = candidate.answers.find((answer) => answer.questionId === "coding-01");
-      let link: unknown = "";
-      try {
-        const value = codingAnswer ? JSON.parse(codingAnswer.value) : null;
-        link = value && typeof value === "object" ? value.links : "";
-      } catch {}
-      if (!isValidSubmissionLink(link) && candidate.uploads.length === 0) {
-        throw new ExamSubmissionError("AI 应用题须至少提交在线网页 / Git 仓库链接或一份作品附件");
-      }
+    if (candidate.status === "ABANDONED" || candidate.invalidatedAt) {
+      throw new EmptyExpiredExamError("考试已结束，且未检测到有效作答");
     }
-
-    const objectiveQuestionsRaw = await tx.question.findMany({
-      where: {
-        enabled: true,
-        id: { in: [...questionIdsForVersion(version)] },
-        correctAnswer: { not: null },
-      },
-      select: { id: true, order: true, score: true, correctAnswer: true },
-    });
-    const objectiveQuestions = objectiveQuestionsRaw.map((question) => projectQuestionForVersion(question, version));
-    const result = scoreObjectiveAnswers(objectiveQuestions, candidate.answers);
-    for (const [questionId, score] of result.scores) {
-      await tx.answer.updateMany({ where: { candidateId, questionId }, data: { score } });
+    const mode: SubmissionMode = candidate.expiresAt <= now ? "TIMEOUT" : requestedMode;
+    if (mode === "TIMEOUT" && !hasMeaningfulCandidateWork(candidate)) {
+      throw new EmptyExpiredExamError("考试已结束，且未检测到有效作答");
     }
-    return tx.candidate.update({
-      where: { id: candidateId },
-      data: {
-        submittedAt: new Date(), status: "SUBMITTED", objectiveScore: result.total,
-        totalScore: 0, abilityLevel: null, abilityTags: "[]",
-      },
-    });
+    return finalizeSubmission(tx, candidate, mode, now);
   });
+}
+
+export async function startOrResumeCandidate(input: StartExamInput, now = new Date()) {
+  await finalizeExpiredExams(now);
+  const proposedId = randomUUID();
+  const expiresAt = new Date(now.getTime() + EXAM_DURATION_MINUTES * 60_000);
+  let candidate = await prisma.candidate.upsert({
+    where: { examCode_identifier: { examCode: input.examCode, identifier: input.identifier } },
+    update: {},
+    create: {
+      id: proposedId,
+      name: input.name,
+      position: input.position,
+      identifier: input.identifier,
+      aiTools: JSON.stringify(input.aiTools),
+      aiExperience: input.aiExperience,
+      usedCodingAI: input.usedCodingAI,
+      declaration: true,
+      continuousConfirmed: true,
+      examCode: input.examCode,
+      examVersion: CURRENT_EXAM_VERSION,
+      startedAt: now,
+      expiresAt,
+      lastActiveAt: now,
+    },
+  });
+  const created = candidate.id === proposedId;
+  if (candidate.submittedAt) return { candidate, created, state: "SUBMITTED" as const };
+  if (!created) {
+    candidate = await prisma.candidate.update({ where: { id: candidate.id }, data: { lastActiveAt: now, continuousConfirmed: true } });
+  }
+  if (candidate.expiresAt <= now) {
+    await processExpiredCandidate(candidate.id, now);
+    candidate = await prisma.candidate.findUniqueOrThrow({ where: { id: candidate.id } });
+    if (candidate.submittedAt) return { candidate, created, state: "SUBMITTED" as const };
+  }
+  if (candidate.status === "ABANDONED" || candidate.invalidatedAt) {
+    return { candidate, created, state: "EXPIRED_EMPTY" as const };
+  }
+  return { candidate, created, state: created ? "STARTED" as const : "RESUMED" as const };
 }
 
 export async function recalculateCandidate(candidateId: string) {

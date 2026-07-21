@@ -174,8 +174,7 @@ type DashboardCandidate = {
 };
 
 export function gradingDashboardSummary(candidates: DashboardCandidate[]) {
-  const submitted = candidates.filter((candidate) => candidate.submittedAt);
-  const states = submitted.map((candidate) => ({
+  const states = candidates.filter((candidate) => candidate.submittedAt).map((candidate) => ({
     candidate,
     progress: gradingProgress(candidate.grades, candidate.examVersion),
   }));
@@ -183,11 +182,10 @@ export function gradingDashboardSummary(candidates: DashboardCandidate[]) {
   const totals = graded.map((item) => item.candidate.totalScore);
   const average = totals.length ? Math.round(totals.reduce((a, b) => a + b, 0) / totals.length * 10) / 10 : 0;
   return {
-    submitted: submitted.length,
+    submitted: states.length,
     pending: states.filter((item) => item.progress.status === "PENDING").length,
     grading: states.filter((item) => item.progress.status === "GRADING").length,
     graded: graded.length,
-    unsubmitted: candidates.length - submitted.length,
     average,
     highest: totals.length ? Math.max(...totals) : 0,
     lowest: totals.length ? Math.min(...totals) : 0,

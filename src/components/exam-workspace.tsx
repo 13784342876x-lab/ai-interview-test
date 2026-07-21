@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatCountdown, isAnswered, remainingSeconds } from "@/lib/timer";
+import { formatCountdown, isAnswered } from "@/lib/timer";
 import { EXAM_PARTS, examPartForType } from "@/lib/question-order";
 
 type Question = { id: string; type: string; prompt: string; context?: string|null; options?: string[]|null; score: number; order: number };
-type Candidate = { name: string; examVersion: string; expiresAt: string; submittedAt?: string|null; status: string; answers: { questionId: string; value: unknown }[]; uploads: Upload[] };
+type Candidate = { name: string; examVersion: string; startedAt: string; submittedAt?: string|null; submissionMode?: "MANUAL"|"TIMEOUT"|null; status: string; answers: { questionId: string; value: unknown }[]; uploads: Upload[] };
+type ServerTiming = { serverNow: string; deadlineAt: string; remainingSeconds: number };
 type Upload = { id: string; originalName: string; size: number };
 
 export function ExamWorkspace() {
@@ -16,11 +17,13 @@ export function ExamWorkspace() {
   const [seconds, setSeconds] = useState(0);
   const [saveState, setSaveState] = useState("已保存");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const pendingValues = useRef<Record<string, unknown>>({});
   const autoSubmitted = useRef(false);
+  const timingAnchor = useRef({ remainingSeconds: 0, at: 0 });
 
   const load = useCallback(async () => {
     const response = await fetch("/api/exam/session", { cache: "no-store" });
@@ -28,10 +31,28 @@ export function ExamWorkspace() {
     if (!response.ok) return setError(data.error || "无法加载考试");
     setCandidate(data.candidate); setQuestions(data.questions);
     setAnswers(Object.fromEntries(data.candidate.answers.map((a: Candidate["answers"][number]) => [a.questionId, a.value])));
-    setSeconds(remainingSeconds(data.candidate.expiresAt));
+    const timing = data.timing as ServerTiming;
+    timingAnchor.current = { remainingSeconds: timing.remainingSeconds, at: performance.now() };
+    setSeconds(timing.remainingSeconds);
+    const resumeNotice = sessionStorage.getItem("examResumeNotice");
+    if (resumeNotice) { setNotice(resumeNotice); sessionStorage.removeItem("examResumeNotice"); }
   }, []);
 
   useEffect(() => { const activeTimers = timers.current; void load(); return () => Object.values(activeTimers).forEach(clearTimeout); }, [load]);
+
+  useEffect(() => {
+    if (!candidate || candidate.submittedAt) return;
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warnBeforeLeaving);
+    return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
+  }, [candidate]);
+
+  useEffect(() => {
+    if (!candidate || candidate.submittedAt) return;
+    const resyncWhenVisible = () => { if (document.visibilityState === "visible") void load(); };
+    document.addEventListener("visibilitychange", resyncWhenVisible);
+    return () => document.removeEventListener("visibilitychange", resyncWhenVisible);
+  }, [candidate, load]);
 
   const persist = useCallback(async (questionId: string, value: unknown) => {
     setSaveState("正在保存…");
@@ -52,14 +73,15 @@ export function ExamWorkspace() {
     const response = await fetch("/api/exam/submit", { method: "POST" });
     const data = await response.json(); setSubmitting(false);
     if (!response.ok) return setError(data.error || "提交失败");
-    setCandidate((c) => c ? { ...c, submittedAt: data.submittedAt, status: data.status } : c);
-    if (automatic) setError("考试时间已结束，系统已自动提交。");
+    setCandidate((c) => c ? { ...c, submittedAt: data.submittedAt, submissionMode: data.submissionMode, status: data.status } : c);
+    if (automatic || data.submissionMode === "TIMEOUT") setNotice("考试已于倒计时结束时自动提交。");
   }, [candidate?.submittedAt, persist, submitting]);
 
   useEffect(() => {
     if (!candidate || candidate.submittedAt) return;
     const tick = setInterval(() => {
-      const left = remainingSeconds(candidate.expiresAt); setSeconds(left);
+      const elapsed = Math.floor((performance.now() - timingAnchor.current.at) / 1000);
+      const left = Math.max(0, timingAnchor.current.remainingSeconds - elapsed); setSeconds(left);
       if (left === 0 && !autoSubmitted.current) { autoSubmitted.current = true; void submit(true); }
     }, 1000);
     return () => clearInterval(tick);
@@ -77,7 +99,7 @@ export function ExamWorkspace() {
   const question = questions[current];
   if (error && !candidate) return <div className="grid min-h-screen place-items-center bg-slate-50 p-6"><div className="card max-w-md p-8 text-center"><h1 className="text-xl font-bold">无法进入考试</h1><p className="mt-3 text-slate-600">{error}</p><a className="btn-primary mt-6 inline-block" href="/">返回首页</a></div></div>;
   if (!candidate || !question) return <div className="grid min-h-screen place-items-center text-sm text-slate-500">正在加载试卷…</div>;
-  if (candidate.submittedAt) return <Submitted name={candidate.name} submittedAt={candidate.submittedAt} notice={error} />;
+  if (candidate.submittedAt) return <Submitted name={candidate.name} submittedAt={candidate.submittedAt} submissionMode={candidate.submissionMode} notice={notice || error} />;
   const currentPart = examPartForType(question.type);
   const isAiBuild = currentPart.id === "AI_BUILD";
 
@@ -100,6 +122,7 @@ export function ExamWorkspace() {
         <div className="mt-5 border-t border-slate-200 pt-4"><div className="mb-3 flex gap-4 text-xs text-slate-500"><span>● <b className="text-emerald-600">已完成</b></span><span>○ 未完成</span></div><button onClick={() => setConfirming(true)} className="btn-primary w-full">提交试卷</button></div>
       </aside>
       <main className="p-4 sm:p-7 lg:p-10"><div className="mx-auto max-w-4xl">
+        {notice && <div role="status" className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">{notice}<button className="float-right" onClick={()=>setNotice("")}>×</button></div>}
         {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}<button className="float-right" onClick={()=>setError("")}>×</button></div>}
         <div className={`card overflow-hidden ${isAiBuild ? "ring-1 ring-blue-200" : ""}`}><div className="border-b border-slate-200 px-5 py-5 sm:px-8"><div className="flex items-center justify-between gap-3"><h1 className="text-lg font-bold text-slate-950 sm:text-xl">{candidateQuestionHeading(current + 1, question.type)}</h1><span className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">{question.score} 分</span></div><p className="mt-4 whitespace-pre-line text-sm leading-7 text-slate-700">{question.prompt}</p></div>
           <div className={`p-5 sm:p-8 ${isAiBuild ? "bg-blue-50/20" : ""}`}>{question.context && <div className="mb-6 rounded-xl border border-blue-100 bg-blue-50/60 p-5"><p className="mb-2 text-xs font-bold uppercase tracking-wide text-blue-700">题目材料</p><p className="whitespace-pre-line text-sm leading-7 text-slate-700">{question.context}</p></div>}<AnswerField question={question} value={answers[question.id]} onChange={(v) => change(question.id, v)} onUploads={(uploads) => setCandidate((c) => c ? {...c, uploads} : c)} uploads={candidate.uploads} examVersion={candidate.examVersion} /></div>
@@ -107,7 +130,7 @@ export function ExamWorkspace() {
         <div className="mt-5 flex justify-between"><button className="btn-secondary" disabled={current===0} onClick={() => setCurrent((i)=>i-1)}>上一题</button><button className="btn-primary" onClick={() => current === questions.length-1 ? setConfirming(true) : setCurrent((i)=>i+1)}>{current===questions.length-1 ? '检查并提交' : '下一题'}</button></div>
       </div></main>
     </div>
-    {confirming && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4"><div role="dialog" aria-modal="true" className="card w-full max-w-lg p-6 shadow-2xl"><h2 className="text-xl font-bold">确认提交试卷</h2>{incomplete.length ? <><p className="mt-3 text-sm text-amber-700">还有 {incomplete.length} 道题未完成：</p><div className="mt-3 flex max-h-40 flex-wrap gap-2 overflow-auto">{incomplete.map(({q,i}) => <button key={q.id} onClick={()=>{setCurrent(i);setConfirming(false)}} className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">第 {i+1} 题</button>)}</div></> : <p className="mt-3 text-sm text-emerald-700">所有题目均已填写。</p>}<p className="mt-4 text-sm text-slate-500">提交后不能再次修改，候选人端不会显示标准答案。</p><div className="mt-6 flex justify-end gap-3"><button className="btn-secondary" onClick={()=>setConfirming(false)}>继续检查</button><button className="btn-primary" disabled={submitting} onClick={()=>void submit(false)}>{submitting?'正在提交…':'确认提交'}</button></div></div></div>}
+    {confirming && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4"><div role="dialog" aria-modal="true" className="card w-full max-w-lg p-6 shadow-2xl"><h2 className="text-xl font-bold">确认提交试卷</h2>{incomplete.length ? <><p className="mt-3 text-sm text-amber-700">还有 {incomplete.length} 道题未完成：</p><div className="mt-3 flex max-h-40 flex-wrap gap-2 overflow-auto">{incomplete.map(({q,i}) => <button key={q.id} onClick={()=>{setCurrent(i);setConfirming(false)}} className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">第 {i+1} 题</button>)}</div></> : <p className="mt-3 text-sm text-emerald-700">所有题目均已填写。</p>}<ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-slate-600"><li>提交后不能修改；</li><li>未作答题目按未完成处理；</li><li>主观题由面试官评分；</li><li>确认后立即结束考试。</li></ul><div className="mt-6 flex justify-end gap-3"><button className="btn-secondary" onClick={()=>setConfirming(false)}>继续检查</button><button className="btn-primary" disabled={submitting} onClick={()=>void submit(false)}>{submitting?'正在提交…':'确认提交'}</button></div></div></div>}
   </div>;
 }
 
@@ -160,4 +183,4 @@ function AttachmentBox({uploading,message,uploads,upload}:{uploading:boolean;mes
   return <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5"><p className="text-sm font-semibold">作品附件</p><p className="mt-1 text-xs leading-5 text-slate-500">支持 ZIP、HTML、PDF、PNG、JPG；单个文件不超过 20MB。上传的代码和文件不会被系统执行。</p><input aria-label="上传作品附件" type="file" accept=".zip,.html,.pdf,.png,.jpg,.jpeg" disabled={uploading} className="mt-3 block w-full text-sm" onChange={(event)=>void upload(event.target.files?.[0])}/>{message&&<p className="mt-2 text-xs text-blue-700">{message}</p>}{uploads.length>0&&<ul className="mt-3 space-y-1 text-xs text-slate-600">{uploads.map((file)=><li key={file.id}>✓ {file.originalName}（{(file.size/1024/1024).toFixed(2)} MB）</li>)}</ul>}</div>;
 }
 
-function Submitted({name,submittedAt,notice}:{name:string;submittedAt:string;notice:string}) { return <div className="grid min-h-screen place-items-center bg-slate-50 p-6"><div className="card max-w-lg p-9 text-center shadow-xl shadow-slate-200/60"><div className="mx-auto grid size-16 place-items-center rounded-full bg-emerald-100 text-3xl text-emerald-700">✓</div><h1 className="mt-5 text-2xl font-bold">考试已提交</h1><p className="mt-3 text-slate-600">{name}，你的答卷已安全保存，提交后不能再次修改。</p>{notice&&<p className="mt-3 text-sm text-amber-700">{notice}</p>}<div className="mt-6 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">提交时间：{new Date(submittedAt).toLocaleString('zh-CN')}<br/>结果将由面试官完成复核与人工评分。</div><p className="mt-5 text-xs text-slate-400">系统不会向候选人展示标准答案，也不会自动作出录用或淘汰决定。</p><a href="/" className="btn-secondary mt-6 inline-block">返回首页</a></div></div>; }
+function Submitted({name,submittedAt,submissionMode,notice}:{name:string;submittedAt:string;submissionMode?:"MANUAL"|"TIMEOUT"|null;notice:string}) { return <div className="grid min-h-screen place-items-center bg-slate-50 p-6"><div className="card max-w-lg p-9 text-center shadow-xl shadow-slate-200/60"><div className="mx-auto grid size-16 place-items-center rounded-full bg-emerald-100 text-3xl text-emerald-700">✓</div><h1 className="mt-5 text-2xl font-bold">考试已提交</h1><p className="mt-3 text-slate-600">{name}，你的答卷已安全保存，提交后不能再次修改。</p>{(submissionMode === "TIMEOUT" || notice)&&<p className="mt-3 text-sm text-amber-700">{notice || "考试已于倒计时结束时自动提交。"}</p>}<div className="mt-6 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">提交时间：{new Date(submittedAt).toLocaleString('zh-CN')}<br/>结果将由面试官完成复核与人工评分。</div><p className="mt-5 text-xs text-slate-400">系统不会向候选人展示标准答案，也不会自动作出录用或淘汰决定。</p><a href="/" className="btn-secondary mt-6 inline-block">返回首页</a></div></div>; }

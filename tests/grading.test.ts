@@ -27,6 +27,6 @@ describe("人工评分工作流", () => {
       { submittedAt: new Date(), totalScore: 0, grades: [{ module: "OFFICE", score: 2, breakdown: { information: 2 } }] },
       { submittedAt: null, totalScore: 100, grades: [completeOffice, completeVerification, completeCoding, completeSafety] },
     ]);
-    expect(summary).toMatchObject({ submitted: 3, pending: 1, grading: 1, graded: 1, unsubmitted: 1, average: 90, highest: 90, lowest: 90 });
+    expect(summary).toEqual({ submitted: 3, pending: 1, grading: 1, graded: 1, average: 90, highest: 90, lowest: 90 });
   });
 });

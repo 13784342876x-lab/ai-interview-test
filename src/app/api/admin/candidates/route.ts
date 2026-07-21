@@ -4,14 +4,15 @@ import { prisma } from "@/lib/prisma";
 import { csvDocument } from "@/lib/csv";
 import { gradingProgress, gradingStatusLabel } from "@/lib/grading";
 import { objectiveMaxForVersion } from "@/lib/exam-version";
+import { finalizeExpiredExams } from "@/lib/exam-service";
 
 export async function GET(request: NextRequest) {
   if (!(await isAdmin())) return NextResponse.json({ error: "未授权" }, { status: 401 });
+  await finalizeExpiredExams();
   const params = request.nextUrl.searchParams;
   const search = (params.get("search") || "").slice(0, 100);
   const position = (params.get("position") || "").slice(0, 80);
   const statusFilter = params.get("status") || "";
-  const recordView = params.get("recordView") === "unsubmitted" ? "unsubmitted" : "submitted";
   const minScoreRaw = params.get("minScore");
   const maxScoreRaw = params.get("maxScore");
   const minScore = minScoreRaw === null || minScoreRaw === "" ? null : Number(minScoreRaw);
@@ -20,9 +21,9 @@ export async function GET(request: NextRequest) {
 
   const candidates = await prisma.candidate.findMany({
     where: {
+      submittedAt: { not: null },
       ...(search ? { OR: [{ name: { contains: search } }, { identifier: { contains: search } }] } : {}),
       ...(position ? { position } : {}),
-      submittedAt: recordView === "submitted" ? { not: null } : null,
     },
     orderBy: { submittedAt: order },
     include: { grades: true },
@@ -33,32 +34,32 @@ export async function GET(request: NextRequest) {
     return {
       ...candidate,
       gradingProgress: progress,
-      gradingStatus: recordView === "unsubmitted" ? "UNSUBMITTED" : progress.status,
-      gradingStatusLabel: recordView === "unsubmitted" ? "未提交" : gradingStatusLabel(progress.status),
+      gradingStatus: progress.status,
+      gradingStatusLabel: gradingStatusLabel(progress.status),
       finalScore: progress.status === "GRADED" ? candidate.totalScore : null,
       finalAbilityLevel: progress.status === "GRADED" ? candidate.abilityLevel : null,
       objectiveMaxScore: objectiveMaxForVersion(candidate.examVersion),
     };
   });
 
-  if (recordView === "submitted") {
-    if (statusFilter === "NEEDS_REVIEW") rows = rows.filter((row) => row.gradingStatus !== "GRADED");
-    else if (["PENDING", "GRADING", "GRADED"].includes(statusFilter)) rows = rows.filter((row) => row.gradingStatus === statusFilter);
-    if (minScore !== null || maxScore !== null) rows = rows.filter((row) => row.finalScore !== null
-      && (minScore === null || (Number.isFinite(minScore) && row.finalScore >= minScore))
-      && (maxScore === null || (Number.isFinite(maxScore) && row.finalScore <= maxScore)));
-  }
+  if (statusFilter === "NEEDS_REVIEW") rows = rows.filter((row) => row.gradingStatus !== "GRADED");
+  else if (["PENDING", "GRADING", "GRADED"].includes(statusFilter)) rows = rows.filter((row) => row.gradingStatus === statusFilter);
+  if (minScore !== null || maxScore !== null) rows = rows.filter((row) => row.finalScore !== null
+    && (minScore === null || (Number.isFinite(minScore) && row.finalScore >= minScore))
+    && (maxScore === null || (Number.isFinite(maxScore) && row.finalScore <= maxScore)));
 
-  const unsubmittedCount = await prisma.candidate.count({ where: { submittedAt: null } });
-  const positions = await prisma.candidate.findMany({ distinct: ["position"], select: { position: true } });
+  const positions = await prisma.candidate.findMany({
+    where: { submittedAt: { not: null } }, distinct: ["position"], select: { position: true },
+  });
 
   if (params.get("format") === "csv") {
-    const header = ["姓名", "应聘岗位", "候选人编号", "提交时间", "客观题得分", "人工评分进度", "评分状态", "最终总分", "能力等级"];
+    const header = ["姓名", "应聘岗位", "候选人编号", "提交时间", "提交方式", "客观题得分", "人工评分进度", "评分状态", "最终总分", "能力等级"];
     const content = csvDocument([header, ...rows.map((candidate) => [
       candidate.name,
       candidate.position,
       candidate.identifier,
-      candidate.submittedAt?.toLocaleString("zh-CN") || "未提交",
+      candidate.submittedAt!.toLocaleString("zh-CN"),
+      candidate.submissionMode === "TIMEOUT" ? "超时自动提交" : candidate.submissionMode === "MANUAL" ? "手动提交" : "历史提交",
       candidate.objectiveScore,
       `${candidate.gradingProgress.completed}/${candidate.gradingProgress.total}`,
       candidate.gradingStatusLabel,
@@ -68,5 +69,5 @@ export async function GET(request: NextRequest) {
     return new NextResponse(content, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": "attachment; filename=candidates.csv" } });
   }
 
-  return NextResponse.json({ candidates: rows, positions: positions.map((item) => item.position), unsubmittedCount, recordView });
+  return NextResponse.json({ candidates: rows, positions: positions.map((item) => item.position) });
 }

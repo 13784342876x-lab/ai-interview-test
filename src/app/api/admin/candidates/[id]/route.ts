@@ -4,12 +4,14 @@ import { prisma } from "@/lib/prisma";
 import { gradingProgress, gradingStatusLabel, manualGradingModules } from "@/lib/grading";
 import { compareExamQuestions } from "@/lib/question-order";
 import { objectiveMaxForVersion, projectQuestionForVersion } from "@/lib/exam-version";
+import { finalizeExpiredExams } from "@/lib/exam-service";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await isAdmin())) return NextResponse.json({ error: "未授权" }, { status: 401 });
+  await finalizeExpiredExams();
   const { id } = await params;
-  const candidate = await prisma.candidate.findUnique({
-    where: { id },
+  const candidate = await prisma.candidate.findFirst({
+    where: { id, submittedAt: { not: null } },
     include: { answers: { include: { question: true }, orderBy: { question: { order: "asc" } } }, uploads: true, grades: true },
   });
   if (!candidate) return NextResponse.json({ error: "候选人不存在" }, { status: 404 });

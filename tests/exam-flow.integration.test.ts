@@ -32,6 +32,7 @@ describe("提交锁定、自动评分和管理员评分", () => {
     const submitted = await submitCandidate(candidateId);
     expect(submitted.objectiveScore).toBe(40);
     expect(submitted.status).toBe("SUBMITTED");
+    expect(submitted.submissionMode).toBe("MANUAL");
   });
 
   it("重复提交保持首次提交时间并锁定结果", async () => {

@@ -6,7 +6,7 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
   const unfinished = await request.post("/api/exam/start", { data: {
     name: "未提交候选人", position: "产品运营", identifier: unfinishedIdentifier,
     examCode: "AI2026", aiTools: ["Codex"], aiExperience: "半年以内",
-    usedCodingAI: false, declaration: true,
+    usedCodingAI: false, declaration: true, continuousConfirmed: true,
   } });
   expect(unfinished.ok()).toBeTruthy();
   await page.goto("/");
@@ -20,6 +20,7 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
   await page.getByLabel("AI 使用时长 *").selectOption({ label: "1—2 年" });
   await page.getByText("Codex", { exact: true }).click();
   await page.getByText(/我确认本次考试不会/).click();
+  await page.getByRole("checkbox", { name: /考试开始后计时不可暂停/ }).check();
   await page.getByRole("button", { name: "开始考试" }).click();
 
   await expect(page).toHaveURL(/\/exam/);
@@ -69,7 +70,8 @@ test("候选人完整提交后，管理员查看并评分，系统计算总分",
   await page.getByLabel("管理员密码").fill("E2E-Admin-Password!");
   await page.getByRole("button", { name: "登录后台" }).click();
   await expect(page.getByRole("heading", { name: "数据看板" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /未提交\/异常记录（1）/ })).toBeVisible();
+  await expect(page.getByText("已评分答卷模块均分", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/未提交|异常记录/, { exact: true })).toHaveCount(0);
   await expect(page.getByText("未完成", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "候选人" }).click();
   await page.getByPlaceholder("搜索姓名/编号").fill(unfinishedIdentifier);
