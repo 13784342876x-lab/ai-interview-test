@@ -5,7 +5,19 @@ const ADMIN_COOKIE = "ai_exam_admin";
 const CANDIDATE_COOKIE = "ai_exam_candidate";
 
 function secret() {
-  return process.env.SESSION_SECRET || "development-only-secret";
+  const value = process.env.SESSION_SECRET;
+  if (!value && process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET 未配置");
+  return value || "development-only-secret";
+}
+
+export function sessionCookieOptions(maxAge: number) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: process.env.NODE_ENV === "production",
+    maxAge,
+    path: "/",
+  };
 }
 
 function sign(value: string) {
@@ -38,7 +50,7 @@ export function passwordMatches(input: string) {
 
 export async function setAdminSession() {
   const store = await cookies();
-  store.set(ADMIN_COOKIE, token(`admin:${Date.now()}`), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 8 * 3600, path: "/" });
+  store.set(ADMIN_COOKIE, token(`admin:${Date.now()}`), sessionCookieOptions(8 * 3600));
 }
 
 export async function isAdmin() {
@@ -51,7 +63,7 @@ export async function clearAdminSession() {
 }
 
 export async function setCandidateSession(id: string) {
-  (await cookies()).set(CANDIDATE_COOKIE, token(id), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 24 * 3600, path: "/" });
+  (await cookies()).set(CANDIDATE_COOKIE, token(id), sessionCookieOptions(24 * 3600));
 }
 
 export async function candidateSession() {

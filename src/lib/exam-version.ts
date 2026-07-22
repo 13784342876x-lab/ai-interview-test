@@ -46,7 +46,7 @@ export function projectQuestionForVersion<T extends { id: string; order: number;
   if (!legacy) return question;
   const codingLegacy = question.id === "coding-01" ? {
     prompt: "借助任意 AI 编程工具制作简单网页：多行输入、添加反馈、表格展示内容/分类/优先级/状态，支持新增、编辑、删除、导出 CSV，处理空输入且页面可打开。可提交在线链接、Git 链接和允许格式的文件。请说明工具、AI 生成部分、人工修改、错误、测试、遗留问题及外部代码/组件。",
-    context: "上传仅支持 ZIP、HTML、PDF、PNG、JPG，单文件最大 20MB。系统不会执行上传代码。",
+    context: "上传仅支持 ZIP、HTML、PDF、PNG、JPG，单文件最大 4MB。系统不会执行上传代码。",
   } : {};
   return { ...question, ...legacy, ...codingLegacy };
 }

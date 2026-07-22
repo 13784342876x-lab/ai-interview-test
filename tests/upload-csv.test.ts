@@ -7,7 +7,8 @@ describe("上传限制", () => {
     expect(validateUpload("work.zip", "application/zip", 1024).valid).toBe(true);
     expect(validateUpload("virus.exe", "application/octet-stream", 100).valid).toBe(false);
     expect(validateUpload("fake.png", "application/x-msdownload", 100).valid).toBe(false);
-    expect(validateUpload("big.pdf", "application/pdf", 20 * 1024 * 1024 + 1).valid).toBe(false);
+    expect(validateUpload("limit.pdf", "application/pdf", 4 * 1024 * 1024).valid).toBe(true);
+    expect(validateUpload("big.pdf", "application/pdf", 4 * 1024 * 1024 + 1)).toEqual({ valid: false, error: "单个文件不得超过 4MB" });
   });
   it("安全处理文件名", () => expect(safeUploadBase("../客户<script>.html", ".html")).toBe("客户_script_"));
 });

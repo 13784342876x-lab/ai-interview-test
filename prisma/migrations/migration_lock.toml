@@ -1,1 +1,2 @@
-provider = "sqlite"
+# Generated for the Netlify PostgreSQL deployment branch.
+provider = "postgresql"

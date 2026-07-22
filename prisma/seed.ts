@@ -1,6 +1,6 @@
 import { PrismaClient, QuestionType, Section } from "@prisma/client";
+import { pathToFileURL } from "node:url";
 
-const prisma = new PrismaClient();
 
 const officeContext = `虚构客户会议原始记录：\n客户成功经理李明反馈，近两个月该客户的平台使用频率有所下降。客户表示最近有一批新员工入职，不熟悉系统操作，希望我们安排一次培训，倾向下周三下午。具体参加人数还需要客户内部统计。培训前需要准备操作手册和演示材料。客户同时提到报表导出速度较慢，技术团队已收到反馈，但目前尚未定位具体原因，也没有确定修复时间。`;
 const verifyContext = `AI 生成内容：\n“客户已经确认于下周三下午参加培训，预计参加人数为 30 人。报表导出缓慢是由于客户网络不稳定造成的，技术团队将在本周五前完成修复。”\n\n原始材料仅说明：客户希望下周三下午培训；人数尚未确认；故障原因尚未定位；没有明确修复时间。`;
@@ -35,10 +35,10 @@ const questions: SeedQuestion[] = [
   { id: "office-01", section: "OFFICE", type: "LONG_TEXT", title: "AI 协助办公实操", prompt: "借助任意 AI 工具，提交结构化会议纪要（客户现状、客户需求、待办事项、负责人建议、时间节点、尚未确认的信息）和一封客户跟进邮件；并说明使用了哪些 AI 工具、AI 帮助了什么、人工修改了什么、如何验证、AI 第一次结果有什么问题。", context: officeContext, score: 10, order: 21, rubric: "信息完整性2；事实与待确认信息区分2；输出可用性2；人工修改2；验证过程2。" },
   { id: "verify-01", section: "VERIFICATION", type: "LONG_TEXT", title: "AI 结果核验与修正", prompt: "找出所有不可靠信息，并按事实错误、过度推断、未经确认的承诺分类；修改成可对外发送的版本；说明向谁确认哪些信息，以及如何避免类似问题。", context: verifyContext, score: 10, order: 22, rubric: "发现错误3；分类准确2；修正质量3；核验和确认方法2。" },
   { id: "safety-06", section: "SAFETY", type: "LONG_TEXT", title: "安全合规情景分析", prompt: "同事把包含客户姓名、手机号、合同金额和一段带 Token 的故障日志上传到了公共 AI，并准备把 AI 的诊断直接发给客户。请说明风险、立即处置步骤、需要通知的角色，以及以后如何预防。", score: 10, order: 23, rubric: "风险识别4；处置与通知3；预防措施3。" },
-  { id: "coding-01", section: "CODING", type: "CODING_SUBMISSION", title: "客户反馈整理器", prompt: "借助任意 AI 编程或应用搭建工具制作“客户反馈整理器”：提供多行文本输入，支持新增、编辑、删除客户反馈，以表格展示反馈内容、问题分类、优先级和处理状态，并支持导出 CSV、处理空输入。提交在线网页或 Git 仓库链接，或上传作品附件；同时填写使用的 AI 编程工具，以及 README / 使用说明与测试方法。", context: "支持 ZIP、HTML、PDF、PNG、JPG；单个文件不超过 20MB。上传的代码和文件不会被系统执行。", score: 30, order: 24, rubric: "作品可打开或运行6；核心功能10；异常输入和基本数据处理4；页面结构与操作体验4；README、使用说明和测试方法4；安全性2。" },
+  { id: "coding-01", section: "CODING", type: "CODING_SUBMISSION", title: "客户反馈整理器", prompt: "借助任意 AI 编程或应用搭建工具制作“客户反馈整理器”：提供多行文本输入，支持新增、编辑、删除客户反馈，以表格展示反馈内容、问题分类、优先级和处理状态，并支持导出 CSV、处理空输入。提交在线网页或 Git 仓库链接，或上传作品附件；同时填写使用的 AI 编程工具，以及 README / 使用说明与测试方法。", context: "支持 ZIP、HTML、PDF、PNG、JPG；单个文件不超过 4MB。上传的代码和文件不会被系统执行。", score: 30, order: 24, rubric: "作品可打开或运行6；核心功能10；异常输入和基本数据处理4；页面结构与操作体验4；README、使用说明和测试方法4；安全性2。" },
 ];
 
-async function main() {
+export async function seedQuestions(prisma: PrismaClient) {
   for (const q of questions) {
     const data = {
       section: q.section,
@@ -57,4 +57,18 @@ async function main() {
   console.log(`已初始化 ${questions.length} 道示例题。`);
 }
 
-main().finally(() => prisma.$disconnect());
+async function main() {
+  const prisma = new PrismaClient();
+  try {
+    await seedQuestions(prisma);
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  void main().catch(() => {
+    console.error("题库初始化失败，请检查数据库连接和迁移状态。");
+    process.exitCode = 1;
+  });
+}

@@ -40,14 +40,14 @@ describe("固定试卷题型顺序", () => {
   });
 
   it("排序迁移只更新 Question.order，不改题目 ID 或答案表", () => {
-    const migration = readFileSync("prisma/migrations/202607210001_reorder_questions_by_type/migration.sql", "utf8");
+    const migration = readFileSync("prisma/migrations-sqlite-archive/202607210001_reorder_questions_by_type/migration.sql", "utf8");
     expect(migration).toMatch(/UPDATE "Question"/);
     expect(migration).toMatch(/SET "order"/);
     expect(migration).not.toMatch(/DELETE|INSERT|UPDATE "Answer"/i);
   });
 
   it("v2 迁移保留历史成绩和答案，只追加版本字段并原地更新题库", () => {
-    const migration = readFileSync("prisma/migrations/202607210002_exam_v2_rebalance/migration.sql", "utf8");
+    const migration = readFileSync("prisma/migrations-sqlite-archive/202607210002_exam_v2_rebalance/migration.sql", "utf8");
     expect(migration).toContain('ADD COLUMN "examVersion"');
     expect(migration).toContain("INSERT OR IGNORE INTO \"Question\"");
     expect(migration).not.toMatch(/DELETE\s+FROM\s+"?(Candidate|Answer|Grade|Upload)"?/i);

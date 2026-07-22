@@ -16,6 +16,7 @@
 # next.js
 /.next/
 /out/
+/.generated/
 
 # production
 /build
@@ -39,6 +40,7 @@ yarn-error.log*
 # local data and candidate uploads
 /prisma/*.db
 /prisma/*.db-journal
+/prisma/backups/
 /uploads/
 /backups/
 /test-results/

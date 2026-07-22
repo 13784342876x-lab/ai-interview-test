@@ -50,7 +50,7 @@ export default async function globalSetup() {
     detached: process.platform !== "win32",
     env: {
       ...process.env,
-      DATABASE_URL: "file:./e2e.db",
+      DATABASE_URL: "file:./netlify-e2e.db",
       ADMIN_PASSWORD: "E2E-Admin-Password!",
       SESSION_SECRET: "e2e-session-secret-at-least-thirty-two-characters",
       EXAM_CODE: "AI2026",

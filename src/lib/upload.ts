@@ -2,7 +2,7 @@ import path from "node:path";
 import { ALLOWED_UPLOADS, MAX_UPLOAD_SIZE } from "@/lib/constants";
 
 export function validateUpload(name: string, mimeType: string, size: number) {
-  if (size <= 0 || size > MAX_UPLOAD_SIZE) return { valid: false, error: "单个文件必须小于 20MB" };
+  if (size <= 0 || size > MAX_UPLOAD_SIZE) return { valid: false, error: "单个文件不得超过 4MB" };
   const ext = path.extname(name).toLowerCase() as keyof typeof ALLOWED_UPLOADS;
   const types = ALLOWED_UPLOADS[ext] as readonly string[] | undefined;
   if (!types || !types.includes(mimeType)) return { valid: false, error: "仅支持 ZIP、HTML、PDF、PNG、JPG 文件" };

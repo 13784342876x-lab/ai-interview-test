@@ -2,12 +2,19 @@ import { NextResponse } from "next/server";
 import { candidateSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { validateUpload, safeUploadBase } from "@/lib/upload";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { getStorageAdapter, uploadStorageKey } from "@/lib/storage";
 import { randomUUID } from "node:crypto";
 import { finalizeExpiredExams } from "@/lib/exam-service";
 
 export async function POST(request: Request) {
+  try {
+    return await uploadCandidateFile(request);
+  } catch {
+    return NextResponse.json({ error: "文件存储暂时不可用，请稍后重试" }, { status: 503 });
+  }
+}
+
+async function uploadCandidateFile(request: Request) {
   const candidateId = await candidateSession();
   if (!candidateId) return NextResponse.json({ error: "考试会话已失效" }, { status: 401 });
   const now = new Date();
@@ -23,13 +30,18 @@ export async function POST(request: Request) {
 
   const safeBase = safeUploadBase(file.name, ext);
   const storedName = `${randomUUID()}${ext}`;
-  const relativeDir = path.join("uploads", candidateId);
-  const absoluteDir = path.join(process.cwd(), relativeDir);
-  await mkdir(absoluteDir, { recursive: true });
-  await writeFile(path.join(absoluteDir, storedName), Buffer.from(await file.arrayBuffer()), { flag: "wx" });
-  const [upload] = await prisma.$transaction([
-    prisma.upload.create({ data: { candidateId, originalName: `${safeBase}${ext}`, storedName, mimeType: file.type, size: file.size } }),
-    prisma.candidate.update({ where: { id: candidateId }, data: { lastActiveAt: now } }),
-  ]);
+  const storage = getStorageAdapter();
+  const storageKey = uploadStorageKey(candidateId, storedName);
+  await storage.put(storageKey, new Uint8Array(await file.arrayBuffer()));
+  let upload;
+  try {
+    [upload] = await prisma.$transaction([
+      prisma.upload.create({ data: { candidateId, originalName: `${safeBase}${ext}`, storedName, mimeType: file.type, size: file.size } }),
+      prisma.candidate.update({ where: { id: candidateId }, data: { lastActiveAt: now } }),
+    ]);
+  } catch (error) {
+    await storage.delete(storageKey).catch(() => undefined);
+    throw error;
+  }
   return NextResponse.json({ upload }, { status: 201 });
 }

@@ -1,6 +1,12 @@
 import { test, expect } from "@playwright/test";
 
 test("候选人完整提交后，管理员查看并评分，系统计算总分", async ({ page, request }) => {
+  const health = await request.get("/api/health");
+  expect(health.ok()).toBeTruthy();
+  expect(await health.json()).toMatchObject({ status: "ok", database: "ok", storage: "local" });
+  const protectedDownload = await request.get("/api/admin/files/not-found");
+  expect(protectedDownload.status()).toBe(401);
+
   const phoneLast4 = "2468";
   const unfinishedPhoneLast4 = "1357";
   const unfinished = await request.post("/api/exam/start", { data: {

@@ -1,85 +1,56 @@
-# AI 使用能力测试系统
+# AI 使用能力测试
 
-一个可在 Windows 本地直接运行的中文招聘评估系统，用于考察候选人的 AI 基础理解、工具选择、办公实操、结果核验、AI 应用和安全合规能力。系统只提供辅助评价，不自动作出录用或淘汰决定。
+面向招聘与入职评估的中文考试系统。候选人可在 60 分钟内完成 24 道、总分 100 分的固定试卷；系统支持自动保存、断线恢复、服务端连续计时、超时自动提交、客观题自动评分、四道人工题评分、附件提交和 CSV 导出。系统只提供辅助评价，不自动决定录用或淘汰。
 
-## 功能概览
-
-### 候选人端
-
-- 使用考试码进入，无需注册账号；同一考试码下的手机号后四位只能提交一次。
-- 开始前收集姓名、岗位、手机号后四位、AI 工具和使用经历，并确认安全声明；确认开考后连续计时。
-- 新版试卷共 24 题、100 分、默认 60 分钟，按 10 道单选、5 道多选、5 道判断、3 道主观题和最后 1 道 AI 应用连续排列。
-- 左侧导航按题型分组，保留完成状态、倒计时、自动保存状态、上一题/下一题和提交前未完成提示；候选人端不显示后台能力模块。
-- 答案实时保存到 SQLite；倒计时以服务端开始时间和截止时间为准，刷新、关闭浏览器、切换标签页或修改客户端时间都不会暂停或延长考试。
-- 相同考试码和手机号后四位重复进入会恢复同一答卷、答案、附件及原截止时间，不会创建第二条记录；已提交答卷不能重新开始。
-- 服务端会在候选人恢复、保存、提交以及管理员访问看板或列表时结算过期考试。有有效作答的答卷按“超时自动提交”锁定并评分；完全空白且无附件的启动记录不会进入后台。
-- 客观题在服务端评分，候选人端不接收正确答案。
-- AI 应用仅保留在线网页/Git 链接、AI 编程工具、README/使用说明与测试方法、作品附件四类提交内容；链接与附件至少提交一项。
-- 作品附件支持 ZIP、HTML、PDF、PNG、JPG，单文件最大 20MB；服务器不执行、解析或预览上传代码。
-
-### 管理员端
-
-- `/admin` 环境变量密码登录，使用签名的 HttpOnly Cookie 和服务端权限校验。
-- 数据看板：已提交、待评分、评分中、已评分人数，以及仅基于已评分答卷计算的平均/最高/最低总分和最近提交记录。
-- 候选人列表始终只显示手动提交或超时自动提交的答卷，支持姓名/手机号后四位搜索、岗位/分数/评分状态筛选、时间排序和 CSV 导出；进行中及空白失效记录不通过正常后台接口返回。
-- 答卷详情按对应试卷版本的题号依次展示完整题目、考生答案、正确答案、自动得分和附件；第 21—24 题（v1 为其对应历史题号）的分项评分表单直接放在该题答案下方。
-- 办公、核验、安全情景和 AI 应用四道人工题支持分项暂存、单题保存与修改，并显示 `0/4` 至 `4/4` 的进度；页面不再采集评语、风险标签或面试复盘记录。
-- 人工评分状态统一为“待评分”“评分中”“已评分”；四个模块全部评分前不展示最终总分或能力等级，完成后自动计算总分、等级和能力标签。
-- 题库新增、编辑、删除/停用、题型、模块、分值、答案、评分说明、顺序和启停管理。
+本分支面向 GitHub 私有仓库与 Netlify 部署：Next.js 运行在 Netlify 的官方 OpenNext 适配层上，业务数据使用 PostgreSQL，生产附件使用 Netlify Blobs。本地开发也使用 PostgreSQL，但可通过 `STORAGE_DRIVER=local` 将附件保存在忽略的 `uploads/` 目录。
 
 ## 技术栈
 
-- Next.js 16（App Router）与 React 19
-- TypeScript、Tailwind CSS 4
-- SQLite、Prisma ORM
-- Zod 输入校验
-- Vitest 单元/集成测试
-- Playwright 端到端测试（Windows 默认调用已安装的 Microsoft Edge）
+- Next.js 16、React 19、TypeScript、Tailwind CSS 4
+- Prisma 6.19、PostgreSQL
+- `@netlify/blobs` 与可替换的 `StorageAdapter`
+- Zod、Vitest、Playwright
+- Node.js 22、npm
 
-系统不调用任何 AI API，也不依赖需要注册账号的第三方服务。
+## 功能摘要
 
-## Windows 启动
+- 候选人通过考试码和手机号后四位开始或恢复同一场考试。
+- 计时以数据库中的 `startedAt`、`expiresAt` 和服务端当前时间为准，不依赖浏览器时钟或常驻进程。
+- 关键接口会调用过期答卷结算逻辑；有有效答案的答卷按 `TIMEOUT` 提交，空白启动记录不进入管理员后台。
+- 客观题在服务端评分；全部四道人工作答评分完成前不显示最终总分或等级。
+- 上传支持 ZIP、HTML、PDF、PNG、JPG，默认最大 4MB；文件不会被执行、解析或内联预览。
+- 管理员附件下载先进行服务端鉴权，并始终返回 `Content-Disposition: attachment`。
+- 生产 Cookie 使用 `secure`、`httpOnly` 和 `SameSite=Lax`。
 
-环境要求：Node.js 20 或更高版本，npm 10 或更高版本。
+## 本地开发
 
-首次使用时复制环境变量示例并修改密码：
+需要 Node.js 22、npm 和一个可访问的 PostgreSQL 数据库。
 
 ```powershell
 Copy-Item .env.example .env
-```
-
-至少设置：
-
-```dotenv
-DATABASE_URL="file:./dev.db"
-ADMIN_PASSWORD="替换为至少12位的强密码"
-SESSION_SECRET="替换为至少32位的随机字符串"
-EXAM_CODE="AI2026"
-```
-
-安装并启动：
-
-```powershell
 npm install
+npm run db:init
 npm run dev
 ```
 
-`npm run dev` 会自动执行数据库迁移并幂等写入 24 道示例题，无需另行初始化。打开：
+在 `.env` 中至少设置：
 
-- 候选人端：http://localhost:3000
-- 管理员端：http://localhost:3000/admin
-
-管理员登录密码只从本地 `.env` 的 `ADMIN_PASSWORD` 读取，不写入前端或仓库。考试码由 `EXAM_CODE` 配置；正式使用前请务必设置强密码和随机 `SESSION_SECRET`，`.env` 不会被 Git 跟踪。
-
-如需手动初始化数据库：
-
-```powershell
-npm run db:init
+```dotenv
+DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require"
+ADMIN_PASSWORD="至少12位的强密码"
+SESSION_SECRET="至少32位的随机字符串"
+EXAM_CODE="AI2026"
+NEXT_PUBLIC_EXAM_NAME="AI 使用能力测试"
+NEXT_PUBLIC_EXAM_DURATION_MINUTES="60"
+STORAGE_DRIVER="local"
+MAX_UPLOAD_BYTES="4194304"
 ```
 
-如 PowerShell 执行策略拦截 `npm.ps1`，可将命令中的 `npm` 改为 `npm.cmd`。
+访问地址：候选人端 `http://localhost:3000`，管理员端 `http://localhost:3000/admin`，健康检查 `http://localhost:3000/api/health`。
 
-## 测试与检查
+`npm run db:init` 只执行 `prisma migrate deploy` 和幂等题库初始化，不执行 reset。重复执行 seed 会更新同 ID 题目，不会重复创建题目。
+
+## 常用命令
 
 ```powershell
 npm run lint
@@ -87,100 +58,97 @@ npm run typecheck
 npm test
 npm run build
 npm run test:e2e
-npm audit
-npm audit --omit=dev
+npm run db:generate
+npm run db:migrate:deploy
+npm run db:seed
 ```
 
-测试覆盖：
+测试使用 `.generated/` 下临时生成的 SQLite Prisma Client 和忽略的 `prisma/test.db`/`prisma/netlify-e2e.db`，不会连接或重置正式数据库。主应用的 Prisma schema 和生产 migration 始终是 PostgreSQL。
 
-- 单选、多选、判断题的服务端客观评分；
-- 倒计时、时间归零和答题完成状态；
-- 服务端截止时间、答案持久化、重复开始幂等恢复和重复提交锁定；
-- 有效作答识别、超时自动评分与 `TIMEOUT` 提交方式、空白记录 24 小时宽限及幂等失效清理；
-- 管理员四模块评分、总分/等级自动计算；
-- 按题型固定排序、分组导航、精简题目标题和 Radio/Checkbox 控件；
-- 24 题/100 分结构、60 分钟期限以及 v1 历史答卷兼容；
-- 多选题严格全对计分，少选、错选、多选均为 0 分；
-- 人工评分进度及三态流转、未评分时隐藏最终成绩、已评分统计隔离；
-- CSV BOM 与特殊字符转义；
-- 文件扩展名、MIME、大小和文件名安全处理；
-- 端到端流程：考生进入、填写信息、回答客观/主观题、提交、管理员登录、查看、评分并验证总分。
+## 数据库与题库
+
+- 生产 schema：`prisma/schema.prisma`
+- PostgreSQL 初始 migration：`prisma/migrations/202607220001_postgresql_initial/`
+- 原 SQLite migrations：`prisma/migrations-sqlite-archive/`，仅供历史审计，不参与部署
+- 幂等题库：`prisma/seed.ts`
+- Prisma 配置：`prisma.config.ts`
+
+部署构建使用：
+
+```text
+prisma generate && prisma migrate deploy && next build
+```
+
+部署和初始化都不得运行 `prisma migrate reset` 或项目中的 `db:reset`。
+
+## SQLite 一次性迁移到 PostgreSQL
+
+先备份源 SQLite 和 `uploads/`，再为目标 PostgreSQL 执行 migration。迁移脚本默认只读取 `prisma/dev.db`，按原 ID 幂等写入目标 PostgreSQL，并核验 Question、Candidate、Answer、Grade、Upload 的数量、ID 和关键字段；执行前后还会比较源库 SHA-256。
+
+```powershell
+$env:DATABASE_URL="postgresql://..."
+$env:SQLITE_SOURCE_PATH="D:\ai-interview-test\prisma\dev.db"
+$env:LOCAL_UPLOADS_DIR="D:\ai-interview-test\uploads"
+$env:STORAGE_DRIVER="netlify-blobs"
+$env:NETLIFY_SITE_ID="站点 ID"
+$env:NETLIFY_AUTH_TOKEN="仅迁移期间使用的访问令牌"
+npm run db:migrate:deploy
+npm run data:migrate
+```
+
+没有附件时可不配置 Blobs 凭据。存在附件时脚本会同时迁移二进制内容并校验大小；目标 Blob 已存在时可安全重跑。脚本不修改源 SQLite，也不会覆盖目标中已存在的同 ID 数据；若关键字段冲突，核验会失败并返回非零退出码。
+
+## 附件存储
+
+`src/lib/storage.ts` 定义统一适配器：
+
+- `LocalStorageAdapter`：本地开发使用 `uploads/{candidateId}/{storedName}`。
+- `NetlifyBlobsStorageAdapter`：Netlify 使用站点级私有 store `candidate-uploads`。
+
+通过 `STORAGE_DRIVER=local` 或 `STORAGE_DRIVER=netlify-blobs` 选择。Netlify 环境未显式设置时也默认使用 Blobs。附件 API 在存储层之外继续执行考试会话、状态、类型、扩展名和大小校验。
+
+4MB 是经过 Netlify Function 请求体的应用级限制。若要恢复 20MB，应改造为对象存储预签名直传，并在完成回调中校验对象元数据，不应简单提高当前接口限制。
+
+## Netlify 部署
+
+根目录的 `netlify.toml` 不配置静态 `publish` 目录，由 Netlify 自动启用官方 OpenNext 适配。Netlify UI 中配置 `.env.netlify.example` 所列变量，然后从 `deploy/netlify` 分支部署。首次部署后执行一次幂等 seed。
+
+完整步骤、数据库迁移、日志、域名、备份和回滚说明见 [NETLIFY_DEPLOYMENT.md](NETLIFY_DEPLOYMENT.md)。
+
+## 安全说明
+
+- `.env`、SQLite 文件、数据库备份、上传目录、测试产物和生成的迁移客户端均被 Git 忽略。
+- 密码、会话密钥、数据库 URL 和 Netlify 凭据只从服务端环境变量读取。
+- 候选人端不会收到正确答案或后台评分规则。
+- HTML、ZIP 和代码附件只作为不透明字节保存；管理员端只能下载，不渲染、不解析。
+- 数据库或存储不可用时，关键接口返回通用错误，不输出连接串、密码、答案或文件内容。
+
+## 已知限制
+
+- 管理员仍为单一环境变量密码，没有 SSO、角色分级、审计日志或登录限流。
+- 超时结算通过关键 API 请求持久化触发，不依赖 `setInterval`；长期无人访问时会在下一次相关请求中结算。
+- Netlify Function 代理上传限制为 4MB，尚未实现预签名直传和恶意文件扫描。
+- 一次性迁移是应用级批量事务，适合当前数据量；大数据集应改为分页、校验点和数据库原生迁移工具。
+- PostgreSQL 连接应使用托管服务提供的 serverless/pooler 连接串，并按服务商策略单独配置备份和恢复。
+
+截至 2026-07-22，`npm audit --omit=dev` 报告 9 项传递依赖问题（7 项中危、2 项高危）：Netlify Blobs 引入的 OpenTelemetry 与 Next.js 内置 PostCSS 暂无兼容修复；Next.js 可选依赖 `sharp@0.34.5` 的上游公告要求 0.35.x，但 Next.js 16.2.10 当前声明 `^0.34.5`。本项目不使用 Sharp 解码候选人附件，也不解析或渲染候选人 CSS。未使用强制 override 跨越主版本，后续应优先升级到官方声明兼容且修复这些依赖的 Next.js/Netlify Blobs 版本，并重新运行全部测试。
 
 ## 目录结构
 
 ```text
-.
-├─ prisma/
-│  ├─ migrations/              # SQLite 初始化迁移
-│  ├─ schema.prisma            # 数据模型
-│  └─ seed.ts                  # 24 道示例题
-├─ scripts/
-│  ├─ init-db.mjs              # 本地数据库初始化
-│  └─ init-test-db.mjs         # 隔离测试数据库初始化
-├─ src/
-│  ├─ app/
-│  │  ├─ admin/                # 管理员后台页面
-│  │  ├─ api/admin/            # 后台鉴权、看板、候选人、评分、题库、下载
-│  │  ├─ api/exam/             # 开考、会话、保存、提交、上传
-│  │  ├─ exam/                 # 候选人答题页面
-│  │  └─ page.tsx              # 考试首页
-│  ├─ components/              # 候选人及管理员交互组件
-│  └─ lib/                     # 鉴权、评分、计时、校验、CSV、上传工具
-├─ tests/                      # Vitest 单元和集成测试
-├─ e2e/                        # Playwright 端到端测试
-├─ uploads/                    # 候选人附件（运行时创建，Git 忽略）
-├─ .env.example
-├─ playwright.config.ts
-└─ vitest.config.ts
+prisma/
+  migrations/                         PostgreSQL migrations
+  migrations-sqlite-archive/          旧 SQLite migration 归档
+  schema.prisma                       PostgreSQL 数据模型
+  seed.ts                             幂等 24 题初始化
+scripts/
+  init-db.mjs                         migrate deploy + seed
+  init-test-db.mjs                    隔离测试库初始化
+  prepare-sqlite-schema.mjs           测试/迁移专用 SQLite Client
+  migrate-sqlite-to-postgres.ts       一次性数据与附件迁移
+src/lib/storage.ts                    Local/Netlify Blobs 适配器
+src/app/api/health/route.ts           数据库健康检查
+netlify.toml                          Netlify 构建配置
+.env.netlify.example                  Netlify 环境变量占位模板
+NETLIFY_DEPLOYMENT.md                 部署与运维手册
 ```
-
-## 评分设计
-
-- 客观题：40 分。10 道单选、5 道多选、5 道判断均为每题 2 分；多选题只有“全部正确且没有错误选项”才得 2 分，其余为 0 分。
-- AI 协助办公：10 分，管理员按信息完整性、事实区分、可用性、人工修改和验证过程评分。
-- 结果核验：10 分，管理员按错误发现、分类、修正和确认方法评分。
-- 安全合规情景分析：10 分，管理员按风险识别、处置通知和预防措施评分。
-- AI 应用（Vibe Coding 实操）：30 分，管理员按可运行性 6 分、核心功能 10 分、异常处理 4 分、结构体验 4 分、README/测试说明 4 分和安全性 2 分评分。
-
-能力等级：85—100 熟练使用；70—84 基本会用；60—69 初步接触；60 以下需要培训。
-
-人工评分以分项得分保存，题目总分由服务端求和。旧数据中已经存在但没有分项明细的模块评分仍按已评分处理，以保证历史答卷兼容；新评分必须满足每个分项及题目满分限制。数据库中的 `Grade.comment`、`Grade.riskTags`、`Grade.reviewNotes` 作为历史兼容字段继续保留，新评分不展示、不提交也不会覆盖这些字段。
-
-## 数据库迁移与备份
-
-- Prisma 配置位于根目录 `prisma.config.ts`，包含 schema、migration、seed 和 `DATABASE_URL` 配置。
-- 本次新增 `Grade.breakdown` 字段，用于保存人工评分分项；migration 会为历史评分写入空 JSON 默认值，不删除或重建正式库。
-- `202607210001_reorder_questions_by_type` 只原地更新固定题目的 `order` 字段，保留题目 ID、历史答案、评分、附件和启停状态；seed 使用相同顺序且不会重复创建题目。
-- `202607210002_exam_v2_rebalance` 为既有候选人写入默认 `examVersion=v1`，原地调整现有题目并追加 3 个新题 ID；不更新历史 Answer 分数、Candidate 成绩、Grade 或 Upload。新开考试显式使用 `v2`，历史答卷继续按原 21 题、原分值和原评分上限展示。
-- `202607210003_continuous_exam_sessions` 增加连续考试确认、提交方式、最后活动时间和失效时间，并为状态/截止时间增加索引；既有 `expiresAt` 继续作为服务端截止时间。迁移不重算或改写历史分数、答案、评分、附件和提交时间。
-- 空白过期记录先写入 `invalidatedAt`，截止时间 24 小时后仅在仍未提交、无有效答案、无附件且无人工评分时幂等标记为 `ABANDONED`。采用状态隔离而非物理删除，便于审计且不会出现在后台业务查询中。
-- `npm run db:init` 只执行待应用 migration 和幂等题库 seed。`db:reset` 仅供显式的测试/开发重置，不应对正式数据库运行。
-- 建议每次升级前停止应用并复制 `prisma/dev.db`；本项目的 `backups/` 目录已加入 Git 忽略。
-
-## 安全说明
-
-- 管理员密码与会话密钥只从服务端环境变量读取，不发送给前端。
-- 所有管理员 API 和附件下载均进行服务端权限校验。
-- 候选人会话使用签名的 HttpOnly Cookie；客观评分只在服务端执行。
-- 文本输入有长度限制和基础清理；React 默认转义展示内容，避免直接注入 HTML。
-- 上传同时校验扩展名、MIME 和 20MB 上限；文件重命名后存储，不提供公开静态访问，不执行或预览代码。
-- 管理员附件接口始终以 `application/octet-stream` 和 `Content-Disposition: attachment` 下载，不解析或重新嵌入候选人的 HTML、CSS 或 ZIP。
-- 数据库、环境文件、上传、测试报告均已加入 `.gitignore`。
-
-## 已知限制
-
-- 第一版为单机单实例系统，使用固定试卷和单个管理员密码，不含 SSO、管理员分级权限或复杂随机抽题。
-- 超时结算采用所有关键服务端入口触发的持久化兜底机制，不依赖浏览器页面或单进程内存定时器；若长期无人访问系统，状态会在下一次相关请求时立即结算。
-- 当前只内置 v1/v2 两套兼容投影；后续频繁改卷仍建议增加独立的试卷发布表和完整题目快照。
-- 上传文件只做类型和大小校验，未集成杀毒扫描；管理员应在受控环境下载检查。
-- SQLite 和本地文件适合本地面试或小团队使用，多实例部署需改为共享数据库和对象存储。
-- 能力标签采用透明阈值规则，仍需面试官结合答卷和岗位要求判断。
-- Next.js 16.2.10 内置的 PostCSS 版本会触发 npm 的中风险审计告警；该依赖只参与构建，系统不解析或内联渲染候选人上传的 CSS。为避免不兼容覆盖，当前保留该上游残余项并等待 Next.js 正式版本更新。
-
-## 后续优化建议
-
-1. 将轻量 v1/v2 兼容升级为可视化试卷发布、批次、考试码有效期和岗位专属题库。
-2. 增加管理员账号、角色权限、操作审计和密码失败限流。
-3. 增加附件病毒扫描、内容安全检查和数据定期清理策略。
-4. 增加评分维度表单、多人复评、评分校准和报告打印/PDF。
-5. 在并发量提升后迁移到 PostgreSQL 与对象存储，并加入备份和恢复流程。
